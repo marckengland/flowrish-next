@@ -15,6 +15,7 @@ import fc from 'fast-check'
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
 const mockDb = {
+  $transaction: vi.fn(async (run) => run(mockDb)),
   task: {
     create: vi.fn(),
     findFirst: vi.fn(),
@@ -277,7 +278,7 @@ describe('Task Management - Property Tests', () => {
 
             // The update should target only the specific task
             expect(mockDb.task.update).toHaveBeenCalledWith({
-              where: { id: task.id },
+              where: { id: task.id, isComplete: false },
               data: {
                 isComplete: true,
                 completedAt: expect.any(Date),

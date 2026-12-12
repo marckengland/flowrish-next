@@ -46,7 +46,7 @@ function buildCompaniesQueryString(input: CompaniesQueryInput): string {
   return qs ? `?${qs}` : ''
 }
 
-async function fetchCompanies(input: CompaniesQueryInput): Promise<CompaniesPage> {
+export async function fetchCompanies(input: CompaniesQueryInput): Promise<CompaniesPage> {
   const qs = buildCompaniesQueryString(input)
   const res = await fetch(`/api/companies${qs}`, {
     method: 'GET',

@@ -8,7 +8,7 @@ const savedConfig = { enabled: false, businessName: 'Synthetic Bicycle Repairs',
 const settings = (config: typeof savedConfig | null) => ({ config, businessName: 'Synthetic Workspace', currentUserId: ownerId, members: [{ id: ownerId, name: 'Preview owner' }], stages: [{ id: stageId, name: 'New', pipeline: { name: 'Sales' } }], calls: [], webhookPath: '/api/voice/receptionist/33333333-3333-4333-8333-333333333333' })
 const ready = { saved: true, settingsVersion: version, approvedDocuments: 0, hasManualKnowledge: false, voiceConfigured: false, hasAuthToken: false }
 
-test('onboards the entered business and confirms a preview without enabling reception or writing CRM records', async ({ page }) => {
+test('onboards the entered business and confirms a preview without enabling reception or writing CRM records', { tag: '@rehearsal' }, async ({ page }) => {
   page.setDefaultTimeout(10000)
   let config: typeof savedConfig | null = null
   const saves: unknown[] = [], previewInputs: Array<Record<string, unknown>> = []
@@ -64,7 +64,7 @@ test('onboards the entered business and confirms a preview without enabling rece
   await expect(page.getByRole('log', { name: 'Preview conversation' })).toHaveCount(0)
 })
 
-test('keeps text preview usable without speech synthesis and resets on a stale configuration', async ({ page }) => {
+test('keeps text preview usable without speech synthesis and resets on a stale configuration', { tag: '@rehearsal' }, async ({ page }) => {
   page.setDefaultTimeout(10000)
   await page.addInitScript(() => { Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: undefined }) })
   await page.route('**/api/admin/receptionist**', async route => {

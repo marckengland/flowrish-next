@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   FileUp,
   Loader2,
@@ -15,6 +15,9 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { parseCsv } from '@/lib/csv'
+
+export { parseCsv }
 
 /**
  * System fields available for CSV column mapping.
@@ -114,6 +117,7 @@ export function ImportWizard({
       setError(null)
       const file = event.target.files?.[0]
       if (!file) return
+      event.target.value = ''
 
       if (!file.name.endsWith('.csv') && file.type !== 'text/csv') {
         setError('Please select a CSV file')
@@ -440,6 +444,7 @@ function UploadStep({
   isLoading: boolean
   onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void
 }) {
+  const fileInput = useRef<HTMLInputElement>(null)
   return (
     <div className="flex flex-col items-center gap-3.5 rounded-lg border-2 border-dashed bg-card px-6 py-14">
       <FileUp className="size-10 text-muted-foreground" aria-hidden="true" strokeWidth={1.6} />
@@ -449,8 +454,13 @@ function UploadStep({
           Include a header row with column names · up to 10 MB
         </p>
       </div>
-      <label className="cursor-pointer">
-        <Button type="button" disabled={isLoading} aria-label="Choose CSV file">
+      <div>
+        <Button
+          type="button"
+          disabled={isLoading}
+          aria-label="Choose CSV file"
+          onClick={() => fileInput.current?.click()}
+        >
           {isLoading ? (
             <>
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -461,13 +471,14 @@ function UploadStep({
           )}
         </Button>
         <input
+          ref={fileInput}
           type="file"
           accept=".csv,text/csv"
           onChange={onFileChange}
-          className="sr-only"
+          hidden
           aria-label="CSV file input"
         />
-      </label>
+      </div>
     </div>
   )
 }
@@ -770,7 +781,7 @@ function PreviewStep({
           ) : (
             <>
               <FileUp className="size-4" aria-hidden="true" />
-              <span>Import {totalRows} rows</span>
+              <span>Import {totalRows} {totalRows === 1 ? 'row' : 'rows'}</span>
             </>
           )}
         </Button>
@@ -816,7 +827,7 @@ function ResultStep({
           </div>
           <div>
             <p className="text-xs text-muted-foreground">
-              Skipped (duplicates)
+              Skipped
             </p>
             <p className="mt-1 text-[22px] font-semibold tnum text-foreground">
               {result.skipCount}
@@ -955,89 +966,4 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-/**
- * RFC 4180 compliant CSV parser. Handles:
- *   - quoted fields containing commas
- *   - quoted fields containing newlines (\n, \r\n, \r)
- *   - escaped double-quotes ("") within quoted fields
- *   - trailing newlines
- *
- * Skips completely blank records so a file with a trailing newline
- * doesn't produce an extra empty row. Throws with a useful message if
- * an unclosed quote is detected.
- *
- * Exported for future test coverage of the parser edge cases.
- */
-export function parseCsv(source: string): string[][] {
-  const records: string[][] = []
-  let current: string[] = []
-  let field = ''
-  let inQuotes = false
-  let i = 0
-  const len = source.length
-
-  while (i < len) {
-    const ch = source[i]!
-    if (inQuotes) {
-      if (ch === '"') {
-        if (i + 1 < len && source[i + 1] === '"') {
-          field += '"'
-          i += 2
-          continue
-        }
-        inQuotes = false
-        i += 1
-        continue
-      }
-      field += ch
-      i += 1
-      continue
-    }
-    if (ch === '"') {
-      inQuotes = true
-      i += 1
-      continue
-    }
-    if (ch === ',') {
-      current.push(field)
-      field = ''
-      i += 1
-      continue
-    }
-    if (ch === '\r' || ch === '\n') {
-      current.push(field)
-      field = ''
-      // Only push a record if it has any content — avoids blank trailing
-      // record when the file ends with a newline.
-      if (current.some((f) => f.length > 0)) {
-        records.push(current.map((f) => f.trim()))
-      }
-      current = []
-      // Consume a paired \r\n as a single line ending.
-      if (ch === '\r' && i + 1 < len && source[i + 1] === '\n') {
-        i += 2
-      } else {
-        i += 1
-      }
-      continue
-    }
-    field += ch
-    i += 1
-  }
-
-  if (inQuotes) {
-    throw new Error(
-      'CSV parse error: unterminated quoted field. Check for a missing closing quote.',
-    )
-  }
-
-  // Flush the final record.
-  current.push(field)
-  if (current.some((f) => f.length > 0)) {
-    records.push(current.map((f) => f.trim()))
-  }
-
-  return records
 }

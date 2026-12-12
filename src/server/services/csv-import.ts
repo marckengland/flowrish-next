@@ -1,6 +1,6 @@
 import { createTenantPrisma } from '@/server/db/middleware'
 import { tenantData } from '@/server/db/types'
-import { prisma } from '@/server/db/client'
+import { parseCsv } from '@/lib/csv'
 import { AppError } from '@/lib/errors'
 import { getOrCreateDefaultPipeline, createStageTransition } from '@/server/services/pipeline'
 import { logAudit } from '@/server/services/audit'
@@ -134,87 +134,19 @@ const csvRowSchema = z.object({
 
 // ─── CSV Parsing ─────────────────────────────────────────────────────────────
 
-/**
- * Parses a single CSV line handling quoted fields.
- * Handles:
- * - Comma-separated values
- * - Quoted fields (fields wrapped in double quotes)
- * - Escaped quotes within quoted fields (doubled double-quotes)
- * - Newlines within quoted fields are NOT supported (pre-split by line)
- */
-function parseCSVLine(line: string): string[] {
-  const fields: string[] = []
-  let current = ''
-  let inQuotes = false
-
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i]
-
-    if (inQuotes) {
-      if (char === '"') {
-        // Check for escaped quote (doubled)
-        if (i + 1 < line.length && line[i + 1] === '"') {
-          current += '"'
-          i++ // skip next quote
-        } else {
-          // End of quoted field
-          inQuotes = false
-        }
-      } else {
-        current += char
-      }
-    } else {
-      if (char === '"') {
-        inQuotes = true
-      } else if (char === ',') {
-        fields.push(current.trim())
-        current = ''
-      } else {
-        current += char
-      }
-    }
-  }
-
-  // Push the last field
-  fields.push(current.trim())
-
-  return fields
-}
-
-/**
- * Parses CSV text content into headers and data rows.
- *
- * Uses a simple parser that splits by newlines and handles quoted fields.
- * Returns the headers array, data rows (excluding header), and total row count.
- *
- * @param csvContent - Raw CSV text content
- * @returns Parsed headers, rows, and total row count
- * @throws AppError if CSV is empty or has no data rows
- */
 export function parseCSV(csvContent: string): CSVParseResult {
-  if (!csvContent || csvContent.trim().length === 0) {
+  let records: string[][]
+  try {
+    records = parseCsv(csvContent)
+  } catch (error) {
+    throw new AppError('VALIDATION_ERROR', error instanceof Error ? error.message : 'Invalid CSV', 400)
+  }
+  const [headers, ...rows] = records
+  if (!headers) {
     throw new AppError('VALIDATION_ERROR', 'CSV content is empty', 400)
   }
-
-  // Split by newlines (handle both \r\n and \n)
-  const lines = csvContent
-    .split(/\r?\n/)
-    .filter(line => line.trim().length > 0)
-
-  if (lines.length === 0) {
-    throw new AppError('VALIDATION_ERROR', 'CSV content is empty', 400)
-  }
-
-  if (lines.length < 2) {
+  if (!rows.length) {
     throw new AppError('VALIDATION_ERROR', 'CSV file contains no data rows', 400)
-  }
-
-  const headers = parseCSVLine(lines[0])
-  const rows: string[][] = []
-
-  for (let i = 1; i < lines.length; i++) {
-    const row = parseCSVLine(lines[i])
-    rows.push(row)
   }
 
   return {
@@ -340,7 +272,7 @@ export async function importLeads(
       if (data.stageId && data.stageId.trim().length > 0) {
         // Verify the stage exists within the org
         const stage = await db.stage.findFirst({
-          where: { id: data.stageId.trim() },
+          where: { id: data.stageId.trim(), pipeline: { organizationId: orgId } },
         })
         if (stage) {
           stageId = stage.id
@@ -364,137 +296,133 @@ export async function importLeads(
         dealValue = parsed
       }
 
-      // Per-row duplicate detection: skip rows that would create a lead
-      // duplicating an existing active lead in the same organization.
-      //
-      // Match strategy:
-      //   1. If email is provided, an active lead with the same email
-      //      (case-insensitive) is a duplicate.
-      //   2. Otherwise, fall back to firstName + lastName + companyName
-      //      (all case-insensitive) to catch duplicates for leads without
-      //      an email.
-      //
-      // Soft-deleted leads (`deletedAt: not null`) are excluded — a
-      // previously deleted lead should not block a re-import.
-      const email = data.email?.trim()
-      const dupFirstName = data.firstName.trim()
-      const dupLastName = data.lastName.trim()
-      const dupCompanyName = data.companyName?.trim() || null
+      // Serialize duplicate checks within a workspace. A failed row rolls back
+      // its company, lead, stage history and contact together.
+      const lead = await db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${orgId} FOR NO KEY UPDATE`
+        const email = data.email?.trim()
+        const dupFirstName = data.firstName.trim()
+        const dupLastName = data.lastName.trim()
+        const dupCompanyName = data.companyName?.trim() || null
 
-      let existingLead: { id: string } | null = null
-      if (email && email.length > 0) {
-        existingLead = await db.lead.findFirst({
-          where: {
-            email: { equals: email, mode: 'insensitive' },
-            deletedAt: null,
-          } as Record<string, unknown>,
-          select: { id: true },
-        })
-      }
-      if (!existingLead) {
-        existingLead = await db.lead.findFirst({
-          where: {
-            firstName: { equals: dupFirstName, mode: 'insensitive' },
-            lastName: { equals: dupLastName, mode: 'insensitive' },
-            ...(dupCompanyName
-              ? {
-                  companyName: {
-                    equals: dupCompanyName,
-                    mode: 'insensitive',
-                  },
-                }
-              : {}),
-            deletedAt: null,
-          } as Record<string, unknown>,
-          select: { id: true },
-        })
-      }
-      if (existingLead) {
-        errors.push({
-          row: rowNumber,
-          message: email
-            ? `Duplicate lead (email "${email}" already exists)`
-            : 'Duplicate lead (firstName + lastName + company already exists)',
-        })
-        continue
-      }
-
-      // Create company if companyName is provided
-      let companyId: string | null = null
-      const companyName = data.companyName?.trim() || null
-
-      if (companyName) {
-        // Check if company already exists (case-insensitive match)
-        const existingCompany = await db.company.findFirst({
-          where: {
-            name: { equals: companyName, mode: 'insensitive' },
-          } as Record<string, unknown>,
-        })
-
-        if (existingCompany) {
-          companyId = existingCompany.id
-        } else {
-          // Create new company
-          const newCompany = await db.company.create({
-            data: tenantData({
-              name: companyName,
-              industry: data.companyIndustry?.trim() || null,
-              website: data.companyWebsite?.trim() || null,
-            }),
+        let existingLead: { id: string } | null = null
+        if (email && email.length > 0) {
+          existingLead = await tx.lead.findFirst({
+            where: {
+              email: { equals: email, mode: 'insensitive' },
+              deletedAt: null,
+            } as Record<string, unknown>,
+            select: { id: true },
           })
-          companyId = newCompany.id
         }
-      }
+        if (!existingLead) {
+          existingLead = await tx.lead.findFirst({
+            where: {
+              firstName: { equals: dupFirstName, mode: 'insensitive' },
+              lastName: { equals: dupLastName, mode: 'insensitive' },
+              ...(dupCompanyName
+                ? {
+                    companyName: {
+                      equals: dupCompanyName,
+                      mode: 'insensitive',
+                    },
+                  }
+                : {}),
+              deletedAt: null,
+            } as Record<string, unknown>,
+            select: { id: true },
+          })
+        }
+        if (existingLead) {
+          errors.push({
+            row: rowNumber,
+            message: email
+              ? `Duplicate lead (email "${email}" already exists)`
+              : 'Duplicate lead (firstName + lastName + company already exists)',
+          })
+          return null
+        }
 
-      // Create the lead
-      const lead = await db.lead.create({
-        data: tenantData({
-          firstName: data.firstName.trim(),
-          lastName: data.lastName.trim(),
-          email: data.email?.trim() || null,
-          altEmail: data.altEmail?.trim() || null,
-          phone: data.phone?.trim() || null,
-          title: data.title?.trim() || null,
-          description: data.description?.trim() || null,
-          dealValue,
-          currency: data.currency?.trim() || 'USD',
-          leadStatus: data.leadStatus?.trim() || 'NEW',
-          tier: data.tier?.trim() || null,
-          linkedinUrl: data.linkedinUrl?.trim() || null,
-          country: data.country?.trim() || null,
-          state: data.state?.trim() || null,
-          companyName,
-          companyIndustry: data.companyIndustry?.trim() || null,
-          companyWebsite: data.companyWebsite?.trim() || null,
-          stageId,
-          companyId,
-        }),
-      })
+        // Create company if companyName is provided
+        let companyId: string | null = null
+        const companyName = data.companyName?.trim() || null
 
-      // Create initial stage transition
-      await createStageTransition(lead.id, null, stageId, userId, db)
+        if (companyName) {
+          // Check if company already exists (case-insensitive match)
+          const existingCompany = await tx.company.findFirst({
+            where: {
+              name: { equals: companyName, mode: 'insensitive' },
+            } as Record<string, unknown>,
+          })
 
-      // Link contact if email is provided
-      if (data.email && data.email.trim().length > 0) {
-        const contact = await db.contact.create({
+          if (existingCompany) {
+            companyId = existingCompany.id
+          } else {
+            // Create new company
+            const newCompany = await tx.company.create({
+              data: tenantData({
+                name: companyName,
+                industry: data.companyIndustry?.trim() || null,
+                website: data.companyWebsite?.trim() || null,
+              }),
+            })
+            companyId = newCompany.id
+          }
+        }
+
+        // Create the lead
+        const lead = await tx.lead.create({
           data: tenantData({
             firstName: data.firstName.trim(),
             lastName: data.lastName.trim(),
-            email: data.email.trim(),
+            email: data.email?.trim() || null,
+            altEmail: data.altEmail?.trim() || null,
             phone: data.phone?.trim() || null,
-            jobTitle: data.title?.trim() || null,
+            title: data.title?.trim() || null,
+            description: data.description?.trim() || null,
+            dealValue,
+            currency: data.currency?.trim() || 'USD',
+            leadStatus: data.leadStatus?.trim() || 'NEW',
+            tier: data.tier?.trim() || null,
+            linkedinUrl: data.linkedinUrl?.trim() || null,
+            country: data.country?.trim() || null,
+            state: data.state?.trim() || null,
+            companyName,
+            companyIndustry: data.companyIndustry?.trim() || null,
+            companyWebsite: data.companyWebsite?.trim() || null,
+            stageId,
             companyId,
           }),
         })
 
-        // Link contact to lead
-        await prisma.leadContact.create({
-          data: {
-            leadId: lead.id,
-            contactId: contact.id,
-          },
-        })
-      }
+        // Create initial stage transition
+        await createStageTransition(lead.id, null, stageId, userId, tx)
+
+        // Link contact if email is provided
+        if (data.email && data.email.trim().length > 0) {
+          const contact = await tx.contact.create({
+            data: tenantData({
+              firstName: data.firstName.trim(),
+              lastName: data.lastName.trim(),
+              email: data.email.trim(),
+              phone: data.phone?.trim() || null,
+              jobTitle: data.title?.trim() || null,
+              companyId,
+            }),
+          })
+
+          // Link contact to lead
+          await tx.leadContact.create({
+            data: {
+              leadId: lead.id,
+              contactId: contact.id,
+            },
+          })
+        }
+
+        return lead
+      })
+      if (!lead) continue
 
       // Log audit entry for the imported lead (non-blocking, swallows errors)
       await logAudit('IMPORT', 'Lead', lead.id, userId, orgId)

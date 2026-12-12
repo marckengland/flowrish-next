@@ -3,7 +3,9 @@
 import { useActionState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { Field, SelectField } from '@/components/ui/field'
+import { RecordSelect } from '@/components/ui/record-select'
+import { fetchCompanies } from '@/hooks/use-companies'
+import { Field } from '@/components/ui/field'
 import { createContact, updateContact } from '@/server/actions/contacts'
 import { toast } from '@/lib/toast'
 
@@ -147,20 +149,16 @@ export function ContactForm({
           defaultValue={contact?.jobTitle ?? ''}
           placeholder="e.g. VP of Sales"
         />
-        <SelectField
+        <RecordSelect
           id="contact-company"
           name="companyId"
-          error={state?.fieldErrors?.companyId}
           label="Company"
+          initial={companies}
+          error={state?.fieldErrors?.companyId}
           defaultValue={contact?.companyId ?? ''}
-        >
-          <option value="">No company</option>
-          {companies.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </SelectField>
+          format={company => company.name}
+          load={searchCompanies}
+        />
       </div>
 
       {/* LinkedIn */}
@@ -216,4 +214,6 @@ export function ContactForm({
   )
 }
 
-
+function searchCompanies(search: string, page: number) {
+  return fetchCompanies({ search, page, pageSize: 25 })
+}

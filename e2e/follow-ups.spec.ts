@@ -23,7 +23,7 @@ test('follow-up inbox APIs require authentication', async ({ playwright, baseURL
   } finally { await external.dispose() }
 })
 
-test('reviews a synthetic reply, approves edited task once, and never sends implicitly', async ({ page }) => {
+test('reviews a synthetic reply, approves edited task once, and never sends implicitly', { tag: '@rehearsal' }, async ({ page }) => {
   const item = { id: 'synthetic-review', sourceType: 'EMAIL', sourceText: 'Could you call tomorrow? <script>alert(1)</script>', title: 'Follow up with Jane', description: 'Review the incoming reply.', draftSubject: 'Following up', draftBody: 'Hello Jane,\nThanks for your reply.', status: 'PENDING', taskId: null, lead: { id: 'synthetic-lead', firstName: 'Jane', lastName: 'Smith', email: 'jane@example.invalid' }, createdAt: '2026-11-02T00:00:00.000Z' }
   let approvals = 0
   let sends = 0

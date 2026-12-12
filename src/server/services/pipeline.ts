@@ -191,7 +191,7 @@ export async function createStageTransition(
   fromStageId: string | null,
   toStageId: string,
   userId: string | null,
-  orgOrDb: string | TenantPrismaClient,
+  orgOrDb: string | Pick<TenantPrismaClient, 'stageTransition'>,
 ) {
   if (!leadId) {
     throw new AppError('VALIDATION_ERROR', 'Lead ID is required', 400)

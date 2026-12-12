@@ -9,10 +9,10 @@ import {cleanEnvironment} from './rehearsal-safety.mjs'
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..')
 /**
  * Owns one local disposable database. No caller database, image or container is accepted.
- * @param {{run?: (file: string, args: string[], options: {env: NodeJS.ProcessEnv, cwd?: string, encoding?: BufferEncoding | null, timeout?: number, maxBuffer?: number, input?: string | Buffer}) => {status: number | null, stdout: string | Buffer, stderr: string | Buffer, error?: Error, signal?: string | null}, sleep?: (ms: number) => Promise<void>, log?: (message: string) => void, parentEnv?: NodeJS.ProcessEnv, suite?: 'performance' | 'compose-drafts' | 'send-results'}} [options]
+ * @param {{run?: (file: string, args: string[], options: {env: NodeJS.ProcessEnv, cwd?: string, encoding?: BufferEncoding | null, timeout?: number, maxBuffer?: number, input?: string | Buffer}) => {status: number | null, stdout: string | Buffer, stderr: string | Buffer, error?: Error, signal?: string | null}, sleep?: (ms: number) => Promise<void>, log?: (message: string) => void, parentEnv?: NodeJS.ProcessEnv, suite?: 'performance' | 'compose-drafts' | 'send-results' | 'crm'}} [options]
  */
 export async function runInboxPerformance({run=spawnSync,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),log=console.log,parentEnv=process.env,suite='performance'}={}){
- if(!['performance','compose-drafts','send-results'].includes(suite))throw new Error('Unknown synthetic inbox suite.')
+ if(!['performance','compose-drafts','send-results','crm'].includes(suite))throw new Error('Unknown synthetic inbox suite.')
  const compose=suite==='compose-drafts',sendResults=suite==='send-results',privateSuite=compose||sendResults
  const env={...cleanEnvironment(parentEnv),NODE_ENV:'test'},nonce=randomUUID(),name='flowrish-inbox-performance-'+nonce
  const call=(file,args,extra={})=>run(file,args,{env,cwd:root,encoding:'utf8',timeout:120000,maxBuffer:32*1024*1024,...extra})
@@ -53,9 +53,14 @@ export async function runInboxPerformance({run=spawnSync,sleep=ms=>new Promise(r
    checked(exec(['psql','--no-psqlrc','-U','postgres','-v','ON_ERROR_STOP=1'],{input:setup+migration}),'Reviewed private migration setup failed.')
   }
   checked(exec(['psql','--no-psqlrc','-U','postgres','-v','ON_ERROR_STOP=1'],{input:"ALTER ROLE postgres SET TIMEZONE TO 'Asia/Manila';"}),'Disposable timezone setup failed.')
+  if (suite === 'crm') {
+    const { runCrmJourney } = await import('./crm-journey.mjs')
+    await runCrmJourney({ root, port, env: cleanEnvironment(parentEnv) })
+    return
+  }
   const output=join(root,'test-results',privateSuite?suite:'inbox-performance',nonce);mkdirSync(output,{recursive:true})
   const guard=join(output,'violations.log'),report=join(output,'report.json');writeFileSync(guard,'')
-  writeFileSync(config,`import {defineConfig} from 'vitest/config';import path from 'node:path';export default defineConfig({test:{environment:'node',include:[${JSON.stringify(privateSuite?`scripts/${suite}.integration.test.ts`:'scripts/inbox-performance.integration.test.ts')}],testTimeout:120000},resolve:{alias:{'@':path.resolve('src'),'server-only':path.resolve('src/test-stubs/server-only.ts')}}});`,{flag:'wx'});configCreated=true
+  writeFileSync(config,`import {defineConfig} from 'vitest/config';import path from 'node:path';export default defineConfig({envDir:false,test:{environment:'node',include:[${JSON.stringify(privateSuite?`scripts/${suite}.integration.test.ts`:'scripts/inbox-performance.integration.test.ts')}],testTimeout:120000},resolve:{alias:{'@':path.resolve('src'),'server-only':path.resolve('src/test-stubs/server-only.ts')}}});`,{flag:'wx'});configCreated=true
   const result=call(process.execPath,[join(root,'node_modules/vitest/vitest.mjs'),'run','--config',config],{timeout:300000,env:{...env,INBOX_PERF_DATABASE_URL:`postgresql://postgres:mock-only@127.0.0.1:${port}/postgres`,INBOX_PERF_REPORT:report,REHEARSAL_ALLOWED_PORTS:port,REHEARSAL_GUARD_LOG:guard,NODE_OPTIONS:'--import='+join(root,'scripts/rehearsal-network-guard.mjs')}})
   writeFileSync(join(output,'run.log'),String(result.stdout??'')+String(result.stderr??''))
   checked(result,'Synthetic inbox performance checks failed; see '+join(output,'run.log'))

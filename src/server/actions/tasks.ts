@@ -193,5 +193,10 @@ function formDataToTaskObject(formData: FormData): Record<string, unknown> {
     }
   }
 
+  // Resolve the offset in the browser for the selected date, including DST.
+  if (obj.dueDateInstant) {
+    obj.dueDate = obj.dueDateInstant
+    delete obj.dueDateInstant
+  }
   return obj
 }

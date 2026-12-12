@@ -15,6 +15,8 @@ import fc from 'fast-check'
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
 const mockDb = {
+  $transaction: vi.fn(async (run) => run({ ...mockDb, leadContact: prisma.leadContact })),
+  $queryRaw: vi.fn(),
   stage: {
     findFirst: vi.fn(),
   },
