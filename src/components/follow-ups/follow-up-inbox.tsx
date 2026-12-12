@@ -105,11 +105,11 @@ async function responseData<T>(response: Response, context?: FollowUpContext): P
   return (await followUpData<T>(response, context)).data
 }
 
-type FollowUpInboxProps = { canWrite: boolean; children?: ReactNode; emailMatchContext?: EmailMatchContext; initialMessageId?: string; initialReplyId?: string; initialSendStatusTab?: FollowUpView }
+type FollowUpInboxProps = { canWrite: boolean; children?: ReactNode; emailMatchContext?: EmailMatchContext; initialMessageId?: string; initialReplyId?: string; initialEmailOnly?: boolean; initialSendStatusTab?: FollowUpView }
 export function FollowUpInbox(props: FollowUpInboxProps): React.JSX.Element {
   return <ScopedFollowUpInbox key={props.emailMatchContext ? `${props.emailMatchContext.organizationId}:${props.emailMatchContext.userId}` : 'legacy'} {...props} />
 }
-function ScopedFollowUpInbox({ canWrite, children, emailMatchContext, initialMessageId, initialReplyId, initialSendStatusTab }: FollowUpInboxProps): React.JSX.Element {
+function ScopedFollowUpInbox({ canWrite, children, emailMatchContext, initialMessageId, initialReplyId, initialEmailOnly, initialSendStatusTab }: FollowUpInboxProps): React.JSX.Element {
   const emailOrganizationId = emailMatchContext?.organizationId, emailUserId = emailMatchContext?.userId
   const [writeAllowed, setWriteAllowed] = useState(canWrite)
   const taskProgressDescription = useId()
@@ -128,7 +128,10 @@ function ScopedFollowUpInbox({ canWrite, children, emailMatchContext, initialMes
   const [status, setStatus] = useState<FollowUpView>(canWrite ? initialSendStatusTab ?? 'PENDING' : 'PENDING')
   const lastSummaryEntry = useRef(initialSendStatusTab)
   const [viewsOpen, setViewsOpen] = useState(false)
-  const [filters, setFilters] = useState<FollowUpFilters>(() => canWrite && initialSendStatusTab ? { ...emptyFilters, needsChecking: true } : emptyFilters)
+  const [filters, setFilters] = useState<FollowUpFilters>(() => {
+    if (canWrite && initialSendStatusTab) return { ...emptyFilters, needsChecking: true }
+    return initialEmailOnly ? { ...emptyFilters, source: 'EMAIL' } : emptyFilters
+  })
   const [countsFilters, setCountsFilters] = useState<FollowUpFilters>(filters)
   const [filterDraft, setFilterDraft] = useState<FollowUpFilters>(filters)
   const filterDraftRef = useRef(filterDraft); filterDraftRef.current = filterDraft

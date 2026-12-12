@@ -1,6 +1,8 @@
 import { forecastBasisStatus } from '@/lib/forecast-basis'
 import { forecastPeriod } from '@/lib/forecast-period'
 import Link from 'next/link'
+import { readFollowUpCounts } from '@/server/services/follow-up-counts'
+import { countOpenCallbacks } from '@/server/services/receptionist-home'
 import { NeedsCheckingSummary } from '@/components/dashboard/needs-checking-summary'
 import { redirect } from 'next/navigation'
 import { Plus } from 'lucide-react'
@@ -165,6 +167,8 @@ export default async function DashboardPage({
     openLeads,
     commit,
     teamMembers,
+    pendingReplies,
+    openCallbacks,
   ] = await Promise.all([
     metricsPromise,
     forecastPromise,
@@ -174,6 +178,10 @@ export default async function DashboardPage({
     openLeadsPromise,
     commitPromise,
     teamMembersPromise,
+    readFollowUpCounts(orgId, userId, { source: 'EMAIL' })
+      .then(({ data }) => data.counts.PENDING)
+      .catch(() => null),
+    canWrite ? countOpenCallbacks(orgId, userId).catch(() => null) : 0,
   ])
 
   // ── Derived: Today's Rhythm ────────────────────────────────────────────────
@@ -419,6 +427,22 @@ export default async function DashboardPage({
           ) : undefined
         }
       />
+      {(pendingReplies !== 0 || openCallbacks !== 0) && (
+        <nav aria-label="Customer follow-up" className="flex flex-wrap gap-x-6 rounded-xl border bg-card px-4 py-1 text-sm font-medium">
+          {pendingReplies !== 0 && (
+            <Link href="/follow-ups?source=EMAIL" prefetch={false} className="inline-flex min-h-11 items-center underline underline-offset-4">
+              {pendingReplies === null ? 'Reply count unavailable · Open inbox' :
+                pendingReplies === 1 ? '1 email reply to review' : `${pendingReplies} email replies to review`}
+            </Link>
+          )}
+          {openCallbacks !== 0 && (
+            <Link href="/tasks?callbacks=open#callback-work" prefetch={false} className="inline-flex min-h-11 items-center underline underline-offset-4">
+              {openCallbacks === null ? 'Callback count unavailable · Open queue' :
+                openCallbacks === 1 ? '1 open website callback' : `${openCallbacks} open website callbacks`}
+            </Link>
+          )}
+        </nav>
+      )}
       <NeedsCheckingSummary context={{ organizationId: orgId, userId }} canWrite={canWrite} />
       <DashboardTabs items={items} defaultValue={activeTab} />
     </div>

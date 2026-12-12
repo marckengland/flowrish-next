@@ -1,5 +1,6 @@
 'use client'
-import { useContext, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { QueryClientContext } from '@tanstack/react-query'
 import { taskQueryRoot } from '@/lib/task-query-root'
 import { z } from 'zod'
@@ -9,7 +10,10 @@ import { Input } from '@/components/ui/input'
 import { callbackOutcomeDetailSchema, callbackOutcomeDraftSchema, callbackOutcomePreviewSchema, callbackOutcomeAckSchema, callbackOutcomeQueueSchema, type CallbackOutcomeDetail, type CallbackOutcomePreview, type CallbackOutcomeQueue as Queue, type CallbackOutcomeAction } from '@/lib/callback-outcomes'
 const field = 'min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm'
 const results = { reached: 'Reached', no_answer: 'No answer', retry: 'Needs another attempt' }
-type Props = ({ callbackId: string; taskId?: never } | { taskId: string; callbackId?: never }) & { onSaved?: (action: CallbackOutcomeAction) => void }
+type Props = ({ callbackId: string; taskId?: never } | { taskId: string; callbackId?: never }) & {
+  onSaved?: (action: CallbackOutcomeAction) => void
+  queueEdits?: Map<string, 'busy' | 'dirty'>
+}
 class RequestError extends Error { constructor(readonly status: number) { super('Request unavailable') } }
 
 export function CallbackOutcomeTracker(props: Props) {
@@ -18,6 +22,13 @@ export function CallbackOutcomeTracker(props: Props) {
   const [outcome, setOutcome] = useState(''), [action, setAction] = useState<CallbackOutcomeAction>('record'), [notes, setNotes] = useState(''), [owner, setOwner] = useState(''), [deadline, setDeadline] = useState(''), [approved, setApproved] = useState(false)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [older, setOlder] = useState(false)
   const active = useRef(true), lock = useRef(false), controller = useRef<AbortController | null>(null), pending = useRef<object | null>(null)
+  const { queueEdits, callbackId } = props
+  const dirty = Boolean(outcome || notes || owner || deadline || action !== 'record')
+  useEffect(() => {
+    if (!queueEdits || !callbackId) return
+    if (busy || dirty) queueEdits.set(callbackId, busy ? 'busy' : 'dirty')
+    return () => { queueEdits.delete(callbackId) }
+  }, [busy, dirty, queueEdits, callbackId])
   const base = props.callbackId ? `/api/callback-outcomes/${props.callbackId}` : `/api/tasks/${props.taskId}/callback-outcomes`
   useEffect(() => { active.current = true; return () => { active.current = false; controller.current?.abort() } }, [])
   function invalidate() { setPreview(null); setApproved(false); pending.current = null }
@@ -106,21 +117,105 @@ export function CallbackOutcomeTracker(props: Props) {
   </section>
 }
 
-export function CallbackOutcomeQueue({ onClosed }: { onClosed?: () => void } = {}) {
-  const [filter, setFilter] = useState('overdue'), [loadedFilter, setLoadedFilter] = useState('overdue'), [data, setData] = useState<Queue | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
-  const lock = useRef(false), active = useRef(true), controller = useRef<AbortController | null>(null)
-  useEffect(() => { active.current = true; return () => { active.current = false; controller.current?.abort() } }, [])
-  async function load(selected = filter, page = 1) {
-    if (lock.current) return
-    lock.current = true; setBusy(true); setError(''); controller.current = new AbortController()
+export function CallbackOutcomeQueue({ onClosed, openOnMount = false }: {
+  onClosed?: () => void
+  openOnMount?: boolean
+} = {}) {
+  const [filter, setFilter] = useState(openOnMount ? 'open' : 'overdue')
+  const [data, setData] = useState<Queue | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [edits] = useState(() => new Map<string, 'busy' | 'dirty'>())
+  const controller = useRef<AbortController | null>(null)
+
+  const load = useCallback(async (selected: string, page = 1) => {
+    if (controller.current) return
+    const request = new AbortController()
+    controller.current = request
+    setBusy(true)
+    setError('')
     try {
-      const response = await fetch(`/api/callback-outcomes?filter=${selected}&page=${page}`, { cache: 'no-store', signal: controller.current.signal })
+      const response = await fetch(`/api/callback-outcomes?filter=${selected}&page=${page}`, {
+        cache: 'no-store', signal: request.signal,
+      })
       if (!response.ok) throw new Error('Unavailable')
       const next = z.object({ data: callbackOutcomeQueueSchema }).strict().parse(await response.json()).data
       if (next.page !== page) throw new Error('Unexpected page')
-      if (active.current) { setData(next); setLoadedFilter(selected) }
-    } catch { if (active.current && !controller.current.signal.aborted) { setData(null); setError('Could not load callback work. Current organization membership and CRM permissions are required.') } }
-    finally { lock.current = false; if (active.current) setBusy(false) }
+      if (!request.signal.aborted) setData(next)
+    } catch {
+      if (!request.signal.aborted) {
+        setData(null)
+        setError('Could not load callback work. Current organization membership and CRM permissions are required.')
+      }
+    } finally {
+      if (controller.current === request) {
+        controller.current = null
+        setBusy(false)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (openOnMount) void load('open')
+    return () => {
+      controller.current?.abort()
+      controller.current = null
+    }
+  }, [load, openOnMount])
+
+  function show(selected: string, page = 1) {
+    if (controller.current) return
+    if ([...edits.values()].includes('busy')) {
+      setError('Wait for the current callback operation to finish before changing the queue.')
+      return
+    }
+    if (edits.size && !window.confirm('Changing the queue may discard unsaved callback edits. Continue?')) return
+    setNotice('')
+    setFilter(selected)
+    void load(selected, page)
   }
-  return <section id="callback-work" aria-label="Callback work queue" className="space-y-3 rounded-md border p-3 text-sm"><h3 className="font-semibold">Callback work queue</h3><p>Open requests handed to CRM. Staff see their assigned work; organization administrators see all. Overdue excludes completed tasks.</p><label className="block space-y-1"><span>Callback work filter</span><select className={field} value={filter} disabled={busy} onChange={event => setFilter(event.target.value)}><option value="overdue">Overdue</option><option value="open">Open requests</option><option value="closed">Closed requests</option><option value="all">All requests</option></select></label><Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void load()}>{data ? 'Reload callback work queue' : 'Load callback work queue'}</Button>{busy && <p role="status">Loading callback work…</p>}{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}{data && <><p>Showing {loadedFilter} · Page {data.page}</p>{!data.rows.length && <p>No callback work in this view.</p>}{data.rows.map(row => <article key={row.callbackId} className="space-y-2 rounded-md border p-3" aria-label={`Callback work: ${row.title}`}><p className="break-words font-medium">{row.title}</p><p>{row.assigneeName} · {new Date(row.dueDate).toLocaleString()}</p><p>{row.closed ? 'Request closed' : 'Request open'} · Task {row.isComplete ? 'complete' : 'open'}</p>{row.latestOutcome && <p>Last result: {results[row.latestOutcome]}</p>}<CallbackOutcomeTracker callbackId={row.callbackId} onSaved={action => { setNotice(action === 'close' ? 'Callback closed and task completed.' : action === 'reschedule' ? 'Callback rescheduled.' : 'Callback outcome recorded.'); if (action === 'close') onClosed?.(); void load(loadedFilter, data.page) }} /></article>)}<div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || data.page === 1} onClick={() => void load(loadedFilter, data.page - 1)}>Previous callback work page</Button><Button type="button" variant="outline" disabled={busy || !data.hasMore} onClick={() => void load(loadedFilter, data.page + 1)}>Next callback work page</Button></div></>}</section>
+
+  return (
+    <section id="callback-work" aria-label="Callback work queue" className="space-y-3 rounded-md border p-3 text-sm">
+      <h3 className="font-semibold">Callback work queue</h3>
+      <p>Open requests handed to CRM. Staff see their assigned work. Organization administrators see all. Overdue excludes completed tasks.</p>
+      <label className="block space-y-1">
+        <span>Callback work filter</span>
+        <select className={field} value={filter} disabled={busy} onChange={event => show(event.target.value)}>
+          <option value="overdue">Overdue</option>
+          <option value="open">Open requests</option>
+          <option value="closed">Closed requests</option>
+          <option value="all">All requests</option>
+        </select>
+      </label>
+      <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => show(filter)}>
+        {data ? 'Reload callback work queue' : 'Load callback work queue'}
+      </Button>
+      {busy && <p role="status">Loading callback work…</p>}
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {data && <div hidden={busy} className="space-y-3">
+        {!busy && <p>Showing {filter} · Page {data.page}</p>}
+        {!busy && !data.rows.length && <p>No callback work in this view.</p>}
+        {data.rows.map(row => (
+          <article key={row.callbackId} className="space-y-2 rounded-md border p-3" aria-label={`Callback work: ${row.title}`}>
+            <Link className="break-words font-medium underline underline-offset-4" href={`/tasks/${row.taskId}`}>{row.title}</Link>
+            <p>{row.assigneeName} · {new Date(row.dueDate).toLocaleString()}</p>
+            <p>{row.closed ? 'Request closed' : 'Request open'} · Task {row.isComplete ? 'complete' : 'open'}</p>
+            {row.latestOutcome && <p>Last result: {results[row.latestOutcome]}</p>}
+            <CallbackOutcomeTracker callbackId={row.callbackId} queueEdits={edits} onSaved={action => {
+              setNotice(action === 'close' ? 'Callback closed and task completed.' : action === 'reschedule' ? 'Callback rescheduled.' : 'Callback outcome recorded.')
+              if (action === 'close') onClosed?.()
+              void load(filter, data.page)
+            }} />
+          </article>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={busy || data.page === 1} onClick={() => show(filter, data.page - 1)}>Previous callback work page</Button>
+          <Button type="button" variant="outline" disabled={busy || !data.hasMore} onClick={() => show(filter, data.page + 1)}>Next callback work page</Button>
+        </div>
+      </div>}
+    </section>
+  )
 }

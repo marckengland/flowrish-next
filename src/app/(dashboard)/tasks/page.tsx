@@ -35,7 +35,9 @@ import { getTasks } from '@/server/services/tasks'
  *
  * Validates: Requirements 18.1, 18.4, 18.5
  */
-export default async function TasksPage(): Promise<React.JSX.Element> {
+export default async function TasksPage({
+  searchParams,
+}: { searchParams?: Promise<{ callbacks?: string | string[] }> }): Promise<React.JSX.Element> {
   const session = await requireSession()
 
   if (!hasPermission(session.dbUser, 'leads:read')) {
@@ -49,6 +51,7 @@ export default async function TasksPage(): Promise<React.JSX.Element> {
     )
   }
 
+  const openCallbacks = (await searchParams)?.callbacks === 'open'
   const canWrite = hasPermission(session.dbUser, 'leads:write')
 
   // MEMBER-level users only see their own tasks (Requirement 18.5).
@@ -129,7 +132,7 @@ export default async function TasksPage(): Promise<React.JSX.Element> {
             canComplete={canWrite}
             canReassign={canWrite && !isMemberOnly}
           />
-          {canWrite && <CallbackOutcomeQueue />}
+          {canWrite && <CallbackOutcomeQueue key={openCallbacks ? 'open' : 'default'} openOnMount={openCallbacks} />}
         </section>
 
         {canWrite ? (

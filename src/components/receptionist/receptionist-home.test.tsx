@@ -6,6 +6,13 @@ const fetch = vi.fn(), ok = (data = homeFixture()) => ({ ok: true, status: 200, 
 beforeEach(() => { fetch.mockReset(); vi.stubGlobal('fetch', fetch) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 describe('read-only Receptionist home', () => {
+  it('links open work to the matching queue and offers practice before the metrics', async () => {
+    fetch.mockResolvedValueOnce(ok())
+    render(<ReceptionistHome />)
+    const link = await screen.findByRole('link', { name: /Open CRM callbacks/ })
+    expect(link).toHaveAttribute('href', '/tasks?callbacks=open#callback-work')
+    expect(screen.getByRole('link', { name: 'Demo mode' }).compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
   it('shows organization readiness, scoped work and links while making only a snapshot GET', async () => {
     fetch.mockResolvedValueOnce(ok()); render(<ReceptionistHome />); await screen.findByRole('heading', { name: 'Sample Repairs' }); expect(screen.getByText('Saved setup prerequisites complete')).toBeInTheDocument(); expect(screen.getByText('Website switch: Off')).toBeInTheDocument(); expect(screen.getByRole('link', { name: 'Check website installation' })).toHaveAttribute('href', '/receptionist/setup?step=installation'); expect(screen.getByRole('link', { name: 'Callback work queue' })).toHaveAttribute('href', '/tasks#callback-work'); expect(screen.getByRole('link', { name: 'Receptionist performance' })).toHaveAttribute('href', '/callbacks/performance'); expect(fetch).toHaveBeenCalledOnce(); expect(fetch.mock.calls[0][0]).toBe('/api/receptionist/home'); expect(fetch.mock.calls[0][1].method).toBeUndefined(); expect(screen.queryByRole('button', { name: /Enable|Send|Confirm|Test connection/ })).toBeNull()
   })

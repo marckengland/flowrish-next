@@ -63,7 +63,7 @@ export function TodaysRhythmPanel({
           value={overdueCount}
           tone={overdueCount > 0 ? 'danger' : 'default'}
           icon={<AlertTriangle className="size-4" aria-hidden="true" />}
-          hint={overdueCount > 0 ? 'Needs attention' : 'You are caught up'}
+          hint={overdueCount > 0 ? 'Needs attention' : 'No overdue tasks'}
         />
       </div>
 

@@ -1,6 +1,8 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
+  followUps: vi.fn(),
+  openCallbacks: vi.fn(),
   session: vi.fn(),
   metrics: vi.fn(),
   forecast: vi.fn(),
@@ -10,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   task: vi.fn(),
   lead: vi.fn(),
 }))
+vi.mock('@/server/services/follow-up-counts', () => ({ readFollowUpCounts: mocks.followUps }))
+vi.mock('@/server/services/receptionist-home', () => ({ countOpenCallbacks: mocks.openCallbacks }))
 vi.mock('@/server/auth/session', () => ({ requireSession: mocks.session }))
 vi.mock('@/server/db/middleware', () => ({
   createTenantPrisma: () => ({
@@ -92,6 +96,8 @@ beforeEach(() => {
     organizationId: 'org',
     dbUser: user(['leads:read']),
   })
+  mocks.followUps.mockResolvedValue({ data: { counts: { PENDING: 0 } } })
+  mocks.openCallbacks.mockResolvedValue(0)
   mocks.metrics.mockResolvedValue({})
   mocks.forecast.mockResolvedValue({
     totalPipeline: 0,
@@ -148,6 +154,25 @@ it('hides lead creation for read-only users and removes the inert month control'
     screen.queryByRole('heading', { name: 'Team View' }),
   ).not.toBeInTheDocument()
 })
+it('shows pending replies and open callbacks separately even with no open tasks', async () => {
+  mocks.session.mockResolvedValue({ organizationId: 'org', dbUser: user(['leads:read', 'leads:write']) })
+  mocks.followUps.mockResolvedValue({ data: { counts: { PENDING: 1 } } })
+  mocks.openCallbacks.mockResolvedValue(2)
+  render(await DashboardPage({}))
+  expect(mocks.followUps).toHaveBeenCalledWith('org', 'member', { source: 'EMAIL' })
+  expect(mocks.openCallbacks).toHaveBeenCalledWith('org', 'member')
+  expect(screen.getByRole('link', { name: '1 email reply to review' })).toHaveAttribute('href', '/follow-ups?source=EMAIL')
+  expect(screen.getByRole('link', { name: '2 open website callbacks' })).toHaveAttribute('href', '/tasks?callbacks=open#callback-work')
+})
+
+it('keeps unavailable counts distinct from zero and respects read-only access', async () => {
+  mocks.followUps.mockRejectedValue(new Error('private error'))
+  render(await DashboardPage({}))
+  expect(mocks.openCallbacks).not.toHaveBeenCalled()
+  expect(screen.getByText(/Reply count unavailable/)).toBeVisible()
+  expect(screen.queryByText('private error')).toBeNull()
+})
+
 it('keeps authorized lead creation available', async () => {
   mocks.session.mockResolvedValue({
     organizationId: 'org',

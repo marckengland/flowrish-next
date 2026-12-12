@@ -44,6 +44,31 @@ describe('staff-reported callback outcomes', () => {
     render(<QueryClientProvider client={queryClient}><CallbackOutcomeTracker callbackId={callbackId} /></QueryClientProvider>); fetch.mockResolvedValueOnce(response({ ...detail, members: [...detail.members, { id: taskId, label: 'Another owner' }] })); fireEvent.click(screen.getByRole('button', { name: 'Track callback outcome' })); await screen.findByRole('combobox', { name: 'Callback result' }); fireEvent.change(screen.getByRole('combobox', { name: 'Callback result' }), { target: { value: 'retry' } }); fireEvent.change(screen.getByRole('combobox', { name: 'Next action' }), { target: { value: 'reschedule' } }); fireEvent.change(screen.getByRole('combobox', { name: 'Next callback owner' }), { target: { value: taskId } }); fireEvent.change(screen.getByLabelText('Next callback deadline'), { target: { value: '2030-01-01T10:00' } }); previewResponse(); fireEvent.click(screen.getByRole('button', { name: 'Preview outcome' })); fireEvent.click(await screen.findByRole('checkbox', { name: /I approve recording/ }))
     fetch.mockImplementationOnce(async (_path, init) => response({ recorded: true, callbackId, requestId: JSON.parse(init.body).requestId, action: 'reschedule' })); fetch.mockResolvedValueOnce(response({}, 403)); fireEvent.click(screen.getByRole('button', { name: 'Confirm callback outcome' })); await screen.findByText('Callback rescheduled.'); await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Outcome saved.')); expect(screen.getByRole('alert')).not.toHaveTextContent('Could not confirm'); expect(queryClient.getQueryState([...taskQueryRoot, 'list', {}])?.isInvalidated).toBe(true); expect(screen.queryByRole('combobox', { name: 'Callback result' })).toBeNull(); queryClient.clear()
   })
+  it('loads the selected filter immediately and hides the previous empty result', async () => {
+    const empty = { rows: [], page: 1, hasMore: false }
+    fetch.mockResolvedValueOnce(response(empty))
+    render(<CallbackOutcomeQueue />)
+    fireEvent.click(screen.getByRole('button', { name: 'Load callback work queue' }))
+    await screen.findByText('No callback work in this view.')
+    fetch.mockResolvedValueOnce(response({ ...empty, rows: [{
+      callbackId, taskId, title: 'Jamie', assigneeName: 'Robin', dueDate: '2026-12-12T00:00:00.000Z',
+      isComplete: true, closed: false, latestOutcome: null,
+    }] }))
+    fireEvent.change(screen.getByLabelText('Callback work filter'), { target: { value: 'open' } })
+    expect(screen.queryByText('No callback work in this view.')).toBeNull()
+    expect(fetch).toHaveBeenLastCalledWith('/api/callback-outcomes?filter=open&page=1', expect.anything())
+    await screen.findByText('Request open · Task complete')
+    expect(screen.getByRole('link', { name: 'Jamie' })).toHaveAttribute('href', '/tasks/' + taskId)
+    fetch.mockResolvedValueOnce(response(detail))
+    fireEvent.click(screen.getByRole('button', { name: 'Track callback outcome' }))
+    fireEvent.change(await screen.findByLabelText('Outcome notes'), { target: { value: 'Keep my notes' } })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    fireEvent.change(screen.getByLabelText('Callback work filter'), { target: { value: 'closed' } })
+    expect(confirm).toHaveBeenCalled()
+    expect(screen.getByLabelText('Callback work filter')).toHaveValue('open')
+    expect(screen.getByLabelText('Outcome notes')).toHaveValue('Keep my notes')
+    confirm.mockRestore()
+  })
   it('loads overdue work only explicitly and preserves server page identity', async () => {
     render(<CallbackOutcomeQueue />); expect(fetch).not.toHaveBeenCalled(); fetch.mockResolvedValueOnce(response({ rows: [], page: 1, hasMore: false })); fireEvent.click(screen.getByRole('button', { name: 'Load callback work queue' })); await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/callback-outcomes?filter=overdue&page=1', expect.anything())); await screen.findByText('No callback work in this view.')
   })

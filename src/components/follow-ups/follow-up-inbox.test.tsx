@@ -15,6 +15,15 @@ const ok = (data: unknown) => ({ ok: true, json: async () => ({ data }) } as Res
 beforeEach(() => vi.restoreAllMocks())
 
 describe('FollowUpInbox', () => {
+  it('opens the dashboard reply link with pending email work only', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok([item]))
+    render(<FollowUpInbox canWrite initialEmailOnly />)
+    await screen.findByText('Could you send the pricing?')
+    const url = new URL(String(request.mock.calls[0][0]), 'http://localhost')
+    expect(url.searchParams.get('status')).toBe('PENDING')
+    expect(url.searchParams.get('source')).toBe('EMAIL')
+  })
+
   it('shows the source preview without creating a task or sending a message', async () => {
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok([item]))
     render(<FollowUpInbox canWrite />)

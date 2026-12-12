@@ -9,6 +9,22 @@ import { prisma } from '@/server/db/client'
 import { callbackAccess, callbackRecipientsSql } from './callback-access'
 import { currentResponseTargetsSql, responseSourcesSql } from './callback-response-sql'
 
+// Task completion alone does not close a website callback.
+function openCallbackWorkSql(org: string) {
+  return Prisma.sql`
+    SELECT h."callbackId",t."assigneeId",t."isComplete",t."dueDate" FROM "CallbackCrmHandoff" h
+    JOIN "Task" t ON t.id=h."taskId" AND t."organizationId"=${org} AND t."leadId"=h."leadId" JOIN "Lead" l ON l.id=h."leadId" AND l."organizationId"=${org}
+    WHERE h."organizationId"=${org} AND NOT l."isClosed" AND l."deletedAt" IS NULL AND NOT EXISTS (SELECT 1 FROM "CallbackOutcomeEvent" e WHERE e."organizationId"=${org} AND e."callbackId"=h."callbackId" AND e.action='close')`
+}
+
+export async function countOpenCallbacks(org: string, user: string): Promise<number | null> {
+  const [row] = await prisma.$queryRaw<{ total: number }[]>`
+    WITH access AS (${callbackRecipientsSql(org, user)}), work AS (${openCallbackWorkSql(org)})
+    SELECT (SELECT count(*)::int FROM work w WHERE a.admin OR w."assigneeId"=${user}) AS total
+    FROM access a WHERE a.crm`
+  return row?.total ?? null
+}
+
 export async function getReceptionistHome(org: string, user: string): Promise<ReceptionistHomeSnapshot> {
   try {
     const now = new Date()
@@ -31,11 +47,7 @@ export async function getReceptionistHome(org: string, user: string): Promise<Re
         const allowedWebsites = savedWebsite.success ? savedWebsite.data.allowedOrigins.length : 0
         readiness = { businessSaved: savedBusiness.success, provider: providerState, approvedDocuments, websiteSaved: !!website, websiteValid: savedWebsite.success, websiteEnabled: website?.enabled ?? false, allowedWebsites, prerequisitesSaved: savedBusiness.success && providerState === 'configured' && approvedDocuments > 0 && savedWebsite.success && allowedWebsites > 0 }
       }
-      const [counts] = await db.$queryRaw<ReceptionistHomeSnapshot['counts'][]>`WITH access AS (${callbackRecipientsSql(org, user)}), sources AS (${responseSourcesSql(org)}), targets AS (${currentResponseTargetsSql(org)}), work AS (
-        SELECT h."callbackId",t."assigneeId",t."isComplete",t."dueDate" FROM "CallbackCrmHandoff" h
-        JOIN "Task" t ON t.id=h."taskId" AND t."organizationId"=${org} AND t."leadId"=h."leadId" JOIN "Lead" l ON l.id=h."leadId" AND l."organizationId"=${org}
-        WHERE h."organizationId"=${org} AND NOT l."isClosed" AND l."deletedAt" IS NULL AND NOT EXISTS (SELECT 1 FROM "CallbackOutcomeEvent" e WHERE e."organizationId"=${org} AND e."callbackId"=h."callbackId" AND e.action='close')
-      ) SELECT
+      const [counts] = await db.$queryRaw<ReceptionistHomeSnapshot['counts'][]>`WITH access AS (${callbackRecipientsSql(org, user)}), sources AS (${responseSourcesSql(org)}), targets AS (${currentResponseTargetsSql(org)}), work AS (${openCallbackWorkSql(org)}) SELECT
         CASE WHEN a.admin THEN (SELECT count(*)::int FROM sources WHERE phase='handoff') END AS "pendingHandoffs",
         CASE WHEN a.crm THEN (SELECT count(*)::int FROM work w WHERE a.admin OR w."assigneeId"=${user}) END AS "openCallbacks",
         CASE WHEN a.crm THEN (SELECT count(*)::int FROM work w WHERE (a.admin OR w."assigneeId"=${user}) AND NOT w."isComplete" AND w."dueDate"<${now}) END AS "overdueCallbacks",
