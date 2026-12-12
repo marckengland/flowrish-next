@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { Prisma } from '@prisma/client'
 const m = vi.hoisted(() => ({ db: { user: { findUnique: vi.fn() }, followUpSnooze: { findUnique: vi.fn() }, emailNotificationRead: { createMany: vi.fn(), findUnique: vi.fn() }, $queryRaw: vi.fn() }, tx: vi.fn(), permission: vi.fn(), filter: vi.fn() }))
 vi.mock('@/server/db/client', () => ({ prisma: { $transaction: m.tx } }))
 vi.mock('@/server/auth/permissions', () => ({ hasPermission: m.permission }))
@@ -35,3 +36,41 @@ it('lists due callback reminders without a fabricated mailbox id and with versio
   const sql = m.db.$queryRaw.mock.calls.map(([q]) => q.sql ?? q.join('')).join(' ');
   expect(sql).toContain('"FollowUpSnooze"'); expect(sql).toContain('s.revision'); expect(sql).toContain('statement_timestamp()'); expect(sql).toContain('"isComplete"=false');
 });
+
+function expiredCountTransaction() {
+  return new Prisma.PrismaClientKnownRequestError('Transaction expired', { code: 'P2028', clientVersion: 'test' })
+}
+
+it('reads the current count in a new transaction after an expired read', async () => {
+  m.db.$queryRaw.mockRejectedValueOnce(expiredCountTransaction())
+  await expect(countEmailNotifications('org', 'owner')).resolves.toEqual({ unread: 2 })
+  expect(m.tx).toHaveBeenCalledTimes(2)
+  expect(m.db.user.findUnique).toHaveBeenCalledTimes(2)
+  expect(m.db.emailNotificationRead.createMany).not.toHaveBeenCalled()
+})
+
+it('checks membership again before retrying a count and never returns a stale total', async () => {
+  m.tx.mockImplementationOnce(async fn => {
+    await fn(m.db)
+    m.db.user.findUnique.mockResolvedValue(null)
+    throw expiredCountTransaction()
+  })
+  await expect(countEmailNotifications('org', 'owner')).rejects.toMatchObject({ statusCode: 403 })
+  expect(m.tx).toHaveBeenCalledTimes(2)
+  expect(m.db.$queryRaw).toHaveBeenCalledTimes(1)
+})
+
+it('stops after one count retry and keeps persistent failures distinct from zero', async () => {
+  m.db.$queryRaw.mockRejectedValue(expiredCountTransaction())
+  await expect(countEmailNotifications('org', 'owner')).rejects.toMatchObject({ statusCode: 503 })
+  expect(m.tx).toHaveBeenCalledTimes(2)
+})
+
+it('does not replay unrelated failures or acknowledgement writes', async () => {
+  m.db.$queryRaw.mockRejectedValueOnce(new Error('Unavailable'))
+  await expect(countEmailNotifications('org', 'owner')).rejects.toMatchObject({ statusCode: 503 })
+  expect(m.tx).toHaveBeenCalledTimes(1)
+  m.tx.mockRejectedValueOnce(expiredCountTransaction())
+  await expect(readEmailNotification('org', 'owner', key)).rejects.toMatchObject({ statusCode: 503 })
+  expect(m.tx).toHaveBeenCalledTimes(2)
+})

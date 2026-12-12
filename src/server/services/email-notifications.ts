@@ -16,11 +16,20 @@ async function access(db: Prisma.TransactionClient, organizationId: string, user
 }
 async function safe<T>(run: () => Promise<T>) { try { return await run() } catch (error) { if (error instanceof AppError || error instanceof ZodError) throw error; throw new AppError('EMAIL_NOTIFICATIONS_UNAVAILABLE', 'Email notifications are unavailable. Refresh or retry the same acknowledgment.', 503) } }
 export async function countEmailNotifications(organizationId: string, userId: string) {
-  return safe(() => prisma.$transaction(async db => {
+  const readCount = () => prisma.$transaction(async db => {
     const filter = await access(db, organizationId, userId); if (!filter) return { unread: 0 }
     const [row] = await db.$queryRaw<Array<{ unread: number }>>(Prisma.sql`${emailNotificationSources(organizationId, userId, filter)} SELECT count(*)::int AS unread FROM candidates c LEFT JOIN "EmailNotificationRead" r ON r."organizationId"=${organizationId} AND r."userId"=${userId} AND r.key=c.key WHERE r."readAt" IS NULL`)
     return emailNotificationCount.parse(row)
-  }))
+  })
+  return safe(async () => {
+    try {
+      return await readCount()
+    } catch (error) {
+      // Retry only this read, rebuilding the access filter in a fresh transaction.
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2028') throw error
+      return readCount()
+    }
+  })
 }
 export async function listEmailNotifications(organizationId: string, userId: string, raw: unknown) {
   const input = emailNotificationQuery.parse(raw)
