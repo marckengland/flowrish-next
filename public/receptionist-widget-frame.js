@@ -21,7 +21,10 @@
   let feedbackEnabled = false, feedbackBusy = false, feedbackSent = false, feedbackPending = null, lastFeedbackQuestion = null, feedbackEpoch = 0;
   const preferredField = get('preferred-time');
   let callbackHours = null;
-  const fields = [get('full-name'), get('phone'), get('reason'), ...(preferredField ? [preferredField] : [])];
+  const reason = get('reason');
+  const details = get('call-details');
+  const detailFields = [...document.querySelectorAll('#call-details [data-detail]')];
+  const fields = [get('full-name'), get('phone'), reason, ...detailFields, ...(preferredField ? [preferredField] : [])];
   const api = `/api/public/website-receptionist/${config.publicId}`;
   let handshaken = false;
   let starting = false;
@@ -261,8 +264,29 @@
     }
     return { timeZone: value.timeZone, opensAt: value.opensAt, closesAt: value.closesAt, businessDays: value.businessDays, version: value.version, ...(value.calendarExceptions !== undefined ? { calendarExceptions: value.calendarExceptions.map(entry => entry.closed ? { date: entry.date, closed: true } : { date: entry.date, closed: false, opensAt: entry.opensAt, closesAt: entry.closesAt }) } : {}) };
   }
+  function requestText() {
+    const lines = [reason.value.trim()];
+    for (const field of detailFields) {
+      const answer = field.value.trim();
+      if (answer) lines.push(`${field.dataset.detail}: ${answer}`);
+    }
+    return lines.join('\n');
+  }
+
+  function updateDetails() {
+    const count = detailFields.filter(field => field.value.trim()).length;
+    get('detail-count').textContent = count ? `(${count} included)` : '(optional)';
+    get('request-length').textContent = `Request and details: ${requestText().length} / 1,000 characters`;
+  }
+
+  if (details) {
+    details.hidden = false;
+    updateDetails();
+    get('callback-form').addEventListener('input', updateDetails);
+  }
+
   function callbackValues() {
-    return { fullName: fields[0].value.trim(), phone: fields[1].value.trim(), reason: fields[2].value.trim(), confirmed: true, website: get('website').value, ...(callbackHours && preferredField.value ? { preferredTime: { localTime: preferredField.value, timeZone: callbackHours.timeZone, businessVersion: callbackHours.version } } : {}) };
+    return { fullName: fields[0].value.trim(), phone: fields[1].value.trim(), reason: requestText(), confirmed: true, website: get('website').value, ...(callbackHours && preferredField.value ? { preferredTime: { localTime: preferredField.value, timeZone: callbackHours.timeZone, businessVersion: callbackHours.version } } : {}) };
   }
 
   function resetReview() {
@@ -279,7 +303,12 @@
   review.addEventListener('click', function () {
     if (callbackBusy || callbackSent || !active() || !get('callback-form').reportValidity()) return;
     const values = callbackValues();
-    if (!values.fullName || values.fullName.length > 120 || !/^\+[1-9][0-9]{7,14}$/.test(values.phone) || !values.reason || values.reason.length > 1000 || [values.fullName, values.reason].some(value => value.includes('\0'))) {
+    if (values.reason.length > 1000) {
+      callbackStatus.textContent = 'Shorten your request and details to 1,000 characters in total.';
+      callbackStatus.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (!values.fullName || values.fullName.length > 120 || !/^\+[1-9][0-9]{7,14}$/.test(values.phone) || !reason.value.trim() || [values.fullName, values.reason].some(value => value.includes('\0'))) {
       callbackStatus.textContent = 'Check your name, international phone number, and callback request.';
       return;
     }
