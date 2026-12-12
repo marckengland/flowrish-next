@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useHydrated } from '@/hooks/use-hydrated'
 import { CallbackHandoff, CallbackHandoffSource } from './callback-handoff'
 import { CallbackOutcomeQueue } from './callback-outcomes'
 import { z } from 'zod'
@@ -47,6 +48,7 @@ export function WebsiteReceptionistSettings({ setupOnly = false, callbacksOnly =
   const [loadedFilter, setLoadedFilter] = useState<Filter>('pending')
   const [list, setList] = useState<WebsiteCallbackList | null>(null)
   const [callbacksLoaded, setCallbacksLoaded] = useState(false)
+  const hydrated = useHydrated()
   const [callbacksBusy, setCallbacksBusy] = useState(false)
   const [callbacksError, setCallbacksError] = useState('')
   const [callbacksNotice, setCallbacksNotice] = useState('')
@@ -290,8 +292,8 @@ export function WebsiteReceptionistSettings({ setupOnly = false, callbacksOnly =
           <CallbackHandoffSource />
           <CallbackOutcomeQueue onClosed={() => { if (list) void loadCallbacks(loadedFilter, list.page).then(() => setCallbacksNotice('Callback closed and task completed.')) }} />
           <div className="flex flex-wrap items-end gap-3">
-            <label className="block space-y-1.5 text-sm font-medium"><span>Callback status</span><select className={fieldClass} value={filter} disabled={callbacksBusy} onChange={event => setFilter(event.target.value as Filter)}><option value="pending">Pending</option><option value="reviewed">Reviewed</option><option value="dismissed">Dismissed</option><option value="all">All</option></select></label>
-            <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={callbacksBusy} onClick={() => void loadCallbacks()}>{callbacksLoaded ? 'Reload callback requests' : 'Load callback requests'}</Button>
+            <label className="block space-y-1.5 text-sm font-medium"><span>Callback status</span><select className={fieldClass} value={filter} disabled={!hydrated || callbacksBusy} onChange={event => setFilter(event.target.value as Filter)}><option value="pending">Pending</option><option value="reviewed">Reviewed</option><option value="dismissed">Dismissed</option><option value="all">All</option></select></label>
+            <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={!hydrated || callbacksBusy} onClick={() => void loadCallbacks()}>{callbacksLoaded ? 'Reload callback requests' : 'Load callback requests'}</Button>
           </div>
           {callbacksBusy && <p className="text-sm text-muted-foreground">Working on callback requests…</p>}
           {callbacksNotice && <p role="status" className="text-sm">{callbacksNotice}</p>}

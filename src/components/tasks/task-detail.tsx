@@ -16,6 +16,7 @@ import {
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useHydrated } from '@/hooks/use-hydrated'
 import { cn } from '@/lib/utils'
 import {
   useCompleteTaskMutation,
@@ -44,6 +45,7 @@ export function TaskDetailView({
   canComplete,
   canReassign,
 }: TaskDetailViewProps): React.JSX.Element {
+  const hydrated = useHydrated()
   const router = useRouter()
   const completeMutation = useCompleteTaskMutation()
   const [reassignOpen, setReassignOpen] = useState(false)
@@ -163,12 +165,14 @@ export function TaskDetailView({
         </h2>
         <dl className="divide-y text-sm">
           <DetailRow icon={Calendar} label="Due">
-            <time dateTime={task.dueDate}>{formatDateTime(task.dueDate)}</time>
+            <time dateTime={task.dueDate}>
+              {hydrated ? formatDateTime(task.dueDate) : 'Loading local time…'}
+            </time>
           </DetailRow>
           {task.completedAt ? (
             <DetailRow icon={CheckCircle2} label="Completed">
               <time dateTime={task.completedAt}>
-                {formatDateTime(task.completedAt)}
+                {hydrated ? formatDateTime(task.completedAt) : 'Loading local time…'}
               </time>
             </DetailRow>
           ) : null}

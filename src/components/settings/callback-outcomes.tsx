@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { QueryClientContext } from '@tanstack/react-query'
+import { useHydrated } from '@/hooks/use-hydrated'
 import { taskQueryRoot } from '@/lib/task-query-root'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
@@ -121,6 +122,7 @@ export function CallbackOutcomeQueue({ onClosed, openOnMount = false }: {
   onClosed?: () => void
   openOnMount?: boolean
 } = {}) {
+  const hydrated = useHydrated()
   const [filter, setFilter] = useState(openOnMount ? 'open' : 'overdue')
   const [data, setData] = useState<Queue | null>(null)
   const [busy, setBusy] = useState(false)
@@ -182,14 +184,14 @@ export function CallbackOutcomeQueue({ onClosed, openOnMount = false }: {
       <p>Open requests handed to CRM. Staff see their assigned work. Organization administrators see all. Overdue excludes completed tasks.</p>
       <label className="block space-y-1">
         <span>Callback work filter</span>
-        <select className={field} value={filter} disabled={busy} onChange={event => show(event.target.value)}>
+        <select className={field} value={filter} disabled={!hydrated || busy} onChange={event => show(event.target.value)}>
           <option value="overdue">Overdue</option>
           <option value="open">Open requests</option>
           <option value="closed">Closed requests</option>
           <option value="all">All requests</option>
         </select>
       </label>
-      <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => show(filter)}>
+      <Button type="button" variant="outline" className="min-h-11" disabled={!hydrated || busy} onClick={() => show(filter)}>
         {data ? 'Reload callback work queue' : 'Load callback work queue'}
       </Button>
       {busy && <p role="status">Loading callback work…</p>}

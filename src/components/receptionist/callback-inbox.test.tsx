@@ -1,3 +1,4 @@
+import { renderToString } from 'react-dom/server'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebsiteReceptionistSettings } from '@/components/settings/website-receptionist-settings'
@@ -11,6 +12,29 @@ afterEach(() => { vi.unstubAllGlobals() })
 async function load() { fetch.mockResolvedValueOnce(response(list)); fireEvent.click(screen.getByRole('button', { name: 'Load callback requests' })); await screen.findByText('Sample Visitor') }
 
 describe('shared receptionist callback-only inbox', () => {
+  it('keeps both inbox filters and load buttons disabled until the first click can be handled', async () => {
+    const view = <WebsiteReceptionistSettings callbacksOnly />
+    const container = document.createElement('div')
+    container.innerHTML = renderToString(view)
+    const inbox = within(container)
+    const controls = () => [
+      inbox.getByRole('combobox', { name: 'Callback status' }),
+      inbox.getByRole('button', { name: 'Load callback requests' }),
+      inbox.getByRole('combobox', { name: 'Callback work filter' }),
+      inbox.getByRole('button', { name: 'Load callback work queue' }),
+    ]
+    for (const control of controls()) expect(control).toBeDisabled()
+
+    document.body.appendChild(container)
+    const onRecoverableError = vi.fn()
+    render(view, { container, hydrate: true, onRecoverableError })
+    expect(onRecoverableError).not.toHaveBeenCalled()
+    for (const control of controls()) expect(control).toBeEnabled()
+    expect(fetch).not.toHaveBeenCalled()
+    await load()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   it('shows callback work without any configuration controls or automatic requests', async () => {
     render(<WebsiteReceptionistSettings callbacksOnly />)
     expect(screen.getByRole('region', { name: 'Receptionist callback inbox' })).toBeInTheDocument()

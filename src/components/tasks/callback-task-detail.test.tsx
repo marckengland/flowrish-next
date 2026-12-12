@@ -1,3 +1,4 @@
+import { renderToString } from 'react-dom/server'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { TaskDetailView } from './task-detail'
@@ -13,4 +14,28 @@ describe('CRM task callback provenance', () => {
     expect(document.querySelector('img')).toBeNull(); fireEvent.click(screen.getByRole('button', { name: 'Show callback source' }))
     expect(await screen.findByRole('link', { name: 'Open source callback' })).toHaveAttribute('href', `/settings?section=receptionist&callback=${callbackId}`)
   })
+})
+
+it('shows local due and completion times only once the task detail hydrates', () => {
+  const task: TaskItem = {
+    id: 'task', leadId: 'lead', assigneeId: 'rep', organizationId: 'business',
+    title: 'Discovery follow-up', description: null, priority: 'MEDIUM',
+    isComplete: true, isOverdue: false,
+    dueDate: '2026-12-16T07:00:00.000Z', completedAt: '2026-12-16T08:00:00.000Z',
+    createdAt: '2026-12-13T00:00:00.000Z', updatedAt: '2026-12-16T08:00:00.000Z',
+  }
+  const view = <TaskDetailView task={task} canComplete={false} canReassign={false} />
+  const container = document.createElement('div')
+  container.innerHTML = renderToString(view)
+  const times = () => Array.from(container.querySelectorAll('time'))
+  const timestamps = [task.dueDate, task.completedAt!]
+  expect(times().map(time => time.dateTime)).toEqual(timestamps)
+  expect(times().map(time => time.textContent)).toEqual(['Loading local time…', 'Loading local time…'])
+
+  const onRecoverableError = vi.fn()
+  render(view, { container, hydrate: true, onRecoverableError })
+  expect(onRecoverableError).not.toHaveBeenCalled()
+  expect(times().map(time => time.textContent)).toEqual(timestamps.map(iso =>
+    new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+  ))
 })
