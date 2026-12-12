@@ -325,6 +325,7 @@
           if (['CALLBACK_TIME_INVALID', 'CALLBACK_TIME_UNAVAILABLE'].includes(error.code)) { reviewed = null; consent.checked = false; callbackReview.hidden = true; }
         }
         callbackStatus.textContent = errorText(error);
+        if (callbackPending) callbackStatus.scrollIntoView({ block: 'nearest' });
       }
     } finally { callbackBusy = false; controls(); }
   });

@@ -215,7 +215,8 @@ test('409 and quota responses show static guidance and never automatically resen
   await expect(frame.getByRole('button', { name: 'Review callback request' })).toBeEnabled()
 })
 
-test('callback network retry preserves the reviewed payload and locks unresolved edits', async ({ page }) => {
+for (const mobile of [false, true]) test('callback network retry preserves the reviewed payload and locks unresolved edits' + (mobile ? ' on mobile' : ''), async ({ page }) => {
+  if (mobile) await page.setViewportSize({ width: 390, height: 844 })
   let attempts = 0
   const { calls, frame } = await setup(page, (_request, call) => {
     if (call.path === 'callback' && ++attempts === 1) return { abort: true }
@@ -229,6 +230,8 @@ test('callback network retry preserves the reviewed payload and locks unresolved
   await frame.getByRole('checkbox').check()
   await frame.getByRole('button', { name: 'Confirm callback request' }).click()
   await expect(frame.getByText('We could not confirm the response. You can retry, or contact the business directly.')).toBeVisible()
+  await expect(frame.locator('#callback-status')).toBeInViewport({ ratio: 1 })
+  await expect(frame.getByRole('button', { name: 'Confirm callback request' })).toBeInViewport({ ratio: 1 })
   await expect(frame.getByLabel('Full name')).toBeDisabled()
   await frame.getByRole('button', { name: 'Confirm callback request' }).click()
   await expect(frame.getByText('Your request was sent to the business for review.')).toBeVisible()

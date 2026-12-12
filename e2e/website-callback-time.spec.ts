@@ -59,6 +59,8 @@ test('retries an uncertain timed request with the exact original readback', asyn
   await time.fill(`${date}T10:00`); await frame.getByRole('button', { name: 'Review callback request', exact: true }).click()
   await frame.getByRole('checkbox', { name: /I agree Sample Business may contact me/ }).check(); await frame.getByRole('button', { name: 'Confirm callback request', exact: true }).click()
   await expect(frame.locator('#callback-status')).toContainText('We could not confirm the response'); await expect(time).toBeDisabled()
+  await expect(frame.locator('#callback-status')).toBeInViewport({ ratio: 1 })
+  await expect(frame.getByRole('button', { name: 'Confirm callback request', exact: true })).toBeInViewport({ ratio: 1 })
   await frame.getByRole('button', { name: 'Confirm callback request', exact: true }).click(); await expect(frame.locator('#callback-status')).toContainText('sent to the business for review')
   expect(requests[1].body).toEqual(requests[2].body)
 })
