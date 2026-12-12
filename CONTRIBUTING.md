@@ -14,6 +14,8 @@ Run `npm run test:startup` and `npm run test:public-repository` to verify the la
 
 Run `npm test`, `npm run lint`, `npm run build`, then `npx tsc --noEmit` and `npm run typecheck:fast`. Run strict type checks after the build because Next replaces generated types. For browser behavior, run `npm run test:receptionist:mocked`; install its Chromium runtime first with `npm run test:e2e:install` when needed.
 
+For browser-only changes to callback review, consent, or retry, start with `npm run test:widget -- website-receptionist.spec.ts`. This suite uses synthetic requests and needs Chromium. See the [website receptionist guide](docs/WEBSITE_RECEPTIONIST.md) for the app and database checks.
+
 The normal test suite and mocked browser rehearsal must not use real AI providers, send email, call phone services, or change production data. Live checks require separate explicit authorization, a request limit, and synthetic inputs. Do not weaken or skip tests to make a change pass. Explain changed behavior and preserve existing coverage.
 
 For database changes, add a reviewed migration and test it in a disposable database. Preserve access controls, workspace isolation, explicit approval, and recovery for uncertain results. Include rollback instructions for persistent changes.
