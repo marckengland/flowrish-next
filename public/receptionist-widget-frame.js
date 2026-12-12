@@ -298,6 +298,10 @@
     callbackReview.hidden = false;
     callbackStatus.textContent = '';
     controls();
+    const heading = callbackReview.querySelector('h2');
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    callbackReview.scrollIntoView({ block: 'start' });
   });
   confirm.addEventListener('click', async function () {
     if (callbackBusy || callbackSent || !active() || !reviewed || !consent.checked) return;
