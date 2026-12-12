@@ -26,6 +26,7 @@ test('keyboard audit releases the mobile navigation trap after resizing to deskt
   await page.setViewportSize({ width: 390, height: 844 })
   const state = await mock(page, baseURL!)
   await page.goto('/keyboard')
+  await expect(page.getByRole('button', { name: 'Open Airish' })).toBeVisible()
   const opener = page.locator('button[aria-controls="primary-navigation"]')
   await tabTo(page, opener); await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Close navigation' })).toBeFocused()
@@ -98,6 +99,15 @@ for (const mobile of [false, true]) {
     await tabTo(page, page.getByRole('button', { name: 'Create lead', exact: true })); await page.keyboard.press('Enter')
     await expect(email).toHaveAttribute('aria-invalid', 'true'); await expect(email).toHaveAccessibleDescription('Use the approved practice email.')
     await page.goto('/tasks')
+    if (mobile) {
+      const submit = page.getByRole('button', { name: 'Create Task', exact: true })
+      await submit.evaluate(button => button.scrollIntoView({ block: 'end' }))
+      await expect(page.getByRole('button', { name: 'Open Airish' })).toBeHidden()
+      expect(await submit.evaluate(button => {
+        const rect = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint(rect.right - 8, rect.top + rect.height / 2))
+      })).toBe(true)
+    }
     const title = page.getByRole('textbox', { name: 'Title', exact: false })
     await tabTo(page, title); await page.keyboard.type('Practice callback')
     const due = page.getByLabel('Due date', { exact: false }); await tabTo(page, due); await due.fill('2030-11-04T10:00')

@@ -15,6 +15,17 @@ async function simulate() {
   fireEvent.click(await screen.findByRole('button', { name: 'Run local simulation' })); fireEvent.click(screen.getByRole('checkbox', { name: /I reviewed these sample/ })); fireEvent.click(screen.getByRole('button', { name: 'Confirm simulated callback' })); fireEvent.click(screen.getByRole('button', { name: 'Next step' }))
 }
 describe('guided website setup', () => {
+  it('offers a safe demo when a configured rehearsal is unavailable', async () => {
+    const data = setupFixture()
+    data.readyToEnable = false
+    data.website.hasOrganizationAi = false
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data }) })
+    render(<ReceptionistSetupWizard />)
+    fireEvent.click(await screen.findByRole('button', { name: '4. Simulation' }))
+    expect(screen.getByRole('button', { name: 'Run local simulation' })).toBeDisabled()
+    expect(screen.getByRole('link', { name: 'Try Demo mode' })).toHaveAttribute('href', '/receptionist/demo')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
   it('requires confirmation before browser history can discard drafts', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false), push = vi.spyOn(window.history, 'pushState')
     render(<ReceptionistSetupWizard />); fireEvent.click(await screen.findByRole('button', { name: '1. Business' })); fireEvent.change(screen.getByRole('textbox', { name: 'Business name' }), { target: { value: 'History draft' } })

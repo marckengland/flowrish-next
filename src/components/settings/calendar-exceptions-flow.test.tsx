@@ -24,7 +24,8 @@ describe('calendar exceptions across saved workflows', () => {
     await screen.findByRole('button', { name: 'Previous step' }); fireEvent.click(screen.getByRole('button', { name: '1. Business' }))
     fireEvent.change(screen.getByLabelText('Exception date', { exact: true }), { target: { value: closed.date } }); fireEvent.click(screen.getByRole('button', { name: 'Add date override' }))
     expect(fetch).toHaveBeenCalledTimes(1); fireEvent.click(screen.getByRole('button', { name: 'Save business details' }))
-    await screen.findByText('Business details saved.')
+    const confirmation = await screen.findByText('Business details saved.')
+    expect(confirmation.closest('form')).toContainElement(screen.getByRole('button', { name: 'Save business details' }))
     expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).values.calendarExceptions).toEqual([closed]); expect(snapshot.website.settings?.enabled).toBe(false)
   })
   it('shows both calendar snapshots and requires approval before a response policy can adopt closures', async () => {

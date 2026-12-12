@@ -1,3 +1,4 @@
+import { ChatbotToggle } from '@/components/ai/chatbot-toggle'
 import { TaskList } from '@/components/tasks/task-list'
 import { TaskForm } from '@/components/tasks/task-form'
 import { coreLead, coreTask, coreIds } from '../../core-fixtures'
@@ -11,6 +12,7 @@ export default async function Page({
   return (
     <div className="min-w-0 space-y-5">
       <h1>Tasks</h1>
+      <ChatbotToggle />
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <TaskList
           initialTasks={[coreTask()]}

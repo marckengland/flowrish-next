@@ -12,6 +12,7 @@ import { businessHoursTemplate, setupBusinessSchema, setupSnapshotSchema, type S
 import { CalendarExceptionsEditor } from '@/components/receptionist/business-calendar'
 import { ReceptionistInstallationCheck } from './receptionist-installation-check'
 type Navigation = number | 'reload' | { href: string }
+const businessSavedNotice = 'Business details saved.'
 const steps = ['Business', 'Library', 'Website & budget', 'Simulation', 'Review & enable']
 const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const field = 'mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm'
@@ -101,7 +102,7 @@ export function ReceptionistSetupWizard(): React.JSX.Element {
     try {
       const body = kind === 'business' ? { values: draft, expectedUpdatedAt: snapshot.business.updatedAt } : { expectedVersion: snapshot.version, simulationReviewed: true, acknowledged: true }
       const next = await readSnapshot(await fetch(`/api/admin/receptionist/setup/${kind}`, { method: kind === 'business' ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
-      apply(next, kind === 'business'); if (active.current) setNotice(kind === 'business' ? 'Business details saved.' : 'Website receptionist enabled.')
+      apply(next, kind === 'business'); if (active.current) setNotice(kind === 'business' ? businessSavedNotice : 'Website receptionist enabled.')
     } catch (cause) { if (active.current) setError(cause instanceof Error && !('issues' in cause) ? cause.message : 'Unable to update setup. Reload the saved setup before trying again.') }
     finally { locked.current = false; if (active.current) setBusy(false) }
   }
@@ -111,7 +112,7 @@ export function ReceptionistSetupWizard(): React.JSX.Element {
   return <div className="mx-auto max-w-4xl space-y-6 pb-8">
     <header className="space-y-2"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Website receptionist</p><h1 className="text-2xl font-semibold tracking-tight">Set up your business receptionist</h1><p className="max-w-2xl text-sm text-muted-foreground">Answer questions for visitors to your organization’s website using your approved business information. Phone reception is configured separately.</p><Link className="inline-flex min-h-11 items-center text-sm font-medium underline" href="/receptionist">Receptionist home</Link></header>
     {error && <p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
-    {notice && <p role="status" className="text-sm">{notice}</p>}
+    {notice && notice !== businessSavedNotice && <p role="status" className="text-sm">{notice}</p>}
     {snapshot && draft ? <>
       <nav aria-label="Guided setup steps" className="grid grid-cols-2 gap-2 sm:grid-cols-5">{steps.map((label, index) => <Button key={label} variant={step === index ? 'default' : 'outline'} className="h-auto min-h-11 whitespace-normal px-3 py-2 text-left text-xs" aria-current={step === index ? 'step' : undefined} disabled={busy || childBusy} onClick={() => navigate(index)}>{index + 1}. {label}</Button>)}</nav>
       <p className="text-xs text-muted-foreground">Step {step + 1} of 5 · Website {enabled ? 'enabled' : 'off'} · {snapshot.knowledge.approved} public-approved documents</p>
@@ -124,11 +125,18 @@ export function ReceptionistSetupWizard(): React.JSX.Element {
           <fieldset><legend className="mb-2 text-sm font-medium">Business days</legend><div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{days.map((day, index) => <label key={day} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={draft.businessDays.includes(index)} onChange={event => setDraft({ ...draft, businessDays: (event.target.checked ? [...draft.businessDays, index] : draft.businessDays.filter(value => value !== index)).sort() })} />{day}</label>)}</div></fieldset>
           <CalendarExceptionsEditor value={draft.calendarExceptions} timeZone={draft.timeZone} disabled={busy} onChange={value => setDraft({ ...draft, calendarExceptions: value })} />
           {snapshot.business.phoneEnabled && <p className="text-sm">Phone reception is currently enabled. These business details also update its greeting and hours.</p>}
-          <Button type="submit" disabled={busy || snapshot.business.saved && !dirty}>Save business details</Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={busy || snapshot.business.saved && !dirty}>Save business details</Button>
+            {notice === businessSavedNotice && !dirty && <p role="status" className="text-sm">{notice}</p>}
+          </div>
         </form>}
         {step === 1 && <div className="space-y-4"><p className="text-sm text-muted-foreground">Add services, pricing, FAQs, and opening hours. Save the draft, publish it, then separately approve the published version for public receptionist answers. Private drafts and phone notes are excluded.</p><KnowledgeLibrary key={editorKey} embedded template={snapshot.business.saved ? businessHoursTemplate(snapshot.business.values) : undefined} onDirtyChange={setChildDirty} onBusyChange={setChildBusy} onChanged={childSaved} /></div>}
         {step === 2 && <div className="space-y-4"><p className="text-sm text-muted-foreground">Choose the websites and daily usage limits before launch. Saving here preserves the website’s current enabled state.</p><p className="text-sm"><a className="underline" href="/settings?section=ai-provider">Manage organization AI provider in Settings</a>. Saving a provider does not run a connection test. Live traffic uses that provider’s credits.</p><WebsiteReceptionistSettings key={editorKey} setupOnly initialData={snapshot.website} onDirtyChange={setChildDirty} onBusyChange={setChildBusy} onSaved={childSaved} /></div>}
-        {step === 3 && <><ReceptionistSetupSimulation key={snapshot.version} snapshot={snapshot} completed={reviewed} onComplete={setSimulation} />{snapshot.website.settings && <div className="space-y-2"><h3 className="text-sm font-medium">Install on an allowed website</h3><p className="text-sm text-muted-foreground">Copy this snippet into your website. No widget is loaded in this simulation; visitors can use it after you explicitly enable reception.</p><pre className="overflow-x-auto rounded-md border bg-muted/30 p-3 text-xs"><code>{`<script src="${typeof window === 'undefined' ? '' : window.location.origin}/receptionist-widget.js" data-flowrish-receptionist="${snapshot.website.settings.publicId}" defer></script>`}</code></pre><ReceptionistInstallationCheck key={snapshot.website.settings.updatedAt} settings={snapshot.website.settings} /></div>}</>}
+        {step === 3 && <>
+          {!snapshot.readyToEnable && <p className="text-sm">
+            <Link href="/receptionist/demo" className="font-medium underline underline-offset-4">Try Demo mode</Link> to practice with sample replies before setup is complete.
+          </p>}
+          <ReceptionistSetupSimulation key={snapshot.version} snapshot={snapshot} completed={reviewed} onComplete={setSimulation} />{snapshot.website.settings && <div className="space-y-2"><h3 className="text-sm font-medium">Install on an allowed website</h3><p className="text-sm text-muted-foreground">Copy this snippet into your website. No widget is loaded in this simulation; visitors can use it after you explicitly enable reception.</p><pre className="overflow-x-auto rounded-md border bg-muted/30 p-3 text-xs"><code>{`<script src="${typeof window === 'undefined' ? '' : window.location.origin}/receptionist-widget.js" data-flowrish-receptionist="${snapshot.website.settings.publicId}" defer></script>`}</code></pre><ReceptionistInstallationCheck key={snapshot.website.settings.updatedAt} settings={snapshot.website.settings} /></div>}</>}
         {step === 4 && <div className="space-y-4"><h2 className="text-lg font-semibold">Review and enable</h2>{enabled ? <p className="font-medium">Your website receptionist is enabled.</p> : <p className="text-sm text-muted-foreground">Enabling allows visitors on the saved websites to start real AI conversations. Installing the snippet alone does not enable it.</p>}
           <dl className="grid gap-3 break-words text-sm sm:grid-cols-2"><div><dt className="text-muted-foreground">Business</dt><dd>{snapshot.business.values.businessName}</dd></div><div><dt className="text-muted-foreground">Approved Library</dt><dd>{snapshot.knowledge.approved} documents · {snapshot.knowledge.approvedCategories.join(', ') || 'None'}</dd></div><div><dt className="text-muted-foreground">Allowed websites</dt><dd>{snapshot.website.settings?.allowedOrigins.join(', ') || 'Not saved'}</dd></div><div><dt className="text-muted-foreground">Daily website limits</dt><dd>{snapshot.website.settings ? `${snapshot.website.settings.dailyMessageLimit} messages · ${snapshot.website.settings.dailyTokenLimit} reserved tokens · ${snapshot.website.settings.dailyCallbackLimit} callbacks` : 'Not saved'}</dd></div></dl>
           {!!missing.length && <ul className="list-inside list-disc space-y-1 text-sm">{missing.map(item => <li key={String(item)}>{item}</li>)}</ul>}
