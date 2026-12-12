@@ -99,7 +99,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/rehearsal
       DIRECT_URL: postgresql://postgres:postgres@localhost:5432/rehearsal
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -116,13 +116,17 @@ jobs:
         run: npx prisma generate
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Verify browser suite membership and deployed write opt-in
+        run: node scripts/check-browser-suites.mjs
+      - name: Run isolated website widget scenarios
+        run: npm run test:widget
       - name: Run isolated mocked receptionist workflows
         run: npm run test:receptionist:mocked
 
   inbox-performance:
     name: Synthetic inbox regression
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
@@ -147,6 +151,10 @@ jobs:
         run: |
           docker pull postgres@sha256:3b0cda93be7c8dba2ed484d19393d93845dc3dafb88973e248ba8e6d99d784e1
           docker tag postgres@sha256:3b0cda93be7c8dba2ed484d19393d93845dc3dafb88973e248ba8e6d99d784e1 postgres:17
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Verify the signed-in CRM journey with disposable PostgreSQL
+        run: npm run test:crm:synthetic
       - name: Run isolated synthetic inbox regressions
         run: npm run test:inbox:performance
       - name: Verify private saved draft storage and recovery

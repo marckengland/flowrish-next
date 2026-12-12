@@ -419,7 +419,7 @@ export async function getCompanies(
       include: {
         _count: { select: { contacts: true, leads: true } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),

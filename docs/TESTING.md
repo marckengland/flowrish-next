@@ -10,6 +10,8 @@ Use Node.js 22. Install locked dependencies with `npm ci` before application tes
 | Public source and docs | `npm run test:public-repository` | None; Git and Node built-ins | Linux and Windows |
 | Unit and property tests | `npm test` | Mocked database, authentication, and provider transports | Yes |
 | Isolated browser rehearsal | `npm run test:receptionist:mocked` | Local fixture server and installed Chromium | Yes |
+| Website widget | `npm run test:widget` | Installed Chromium with synthetic origins | Yes |
+| Signed-in CRM | `npm run test:crm:synthetic` | Installed Chromium, local identity stub and disposable Docker PostgreSQL | Yes |
 | Synthetic database workflows | `npm run test:inbox:performance`, `npm run test:compose-drafts:synthetic`, `npm run test:send-results:synthetic` | Disposable local Docker PostgreSQL | Yes |
 | Authenticated application E2E | `npm run test:e2e` | Your Supabase test project, user, and configured application services | Manual |
 
@@ -20,7 +22,10 @@ npm run test:startup
 npm run test:public-repository
 npm test
 npm run lint
+node scripts/check-browser-suites.mjs
+npm run test:widget
 npm run test:receptionist:mocked
+npm run test:crm:synthetic
 npm run build
 npx tsc --noEmit
 npm run typecheck:fast
@@ -49,7 +54,11 @@ This suite verifies workflow behavior, including drafts, access changes, confirm
 
 ## Verify database behavior in isolation
 
-The three synthetic commands in the table own disposable PostgreSQL containers and use synthetic records. They check bounded inbox queries, draft storage, duplicate protection, concurrency, access changes, and rollback. Read the relevant runner's prerequisites before starting Docker; do not substitute a remote database URL.
+The CRM and database commands require a local Docker Unix socket and a cached `postgres:17` image. Each command owns a fresh container and uses synthetic records.
+
+`npm run test:crm:synthetic` runs a temporary copy of the application with a local identity provider. Chromium follows a magic link, uploads a multiline CSV, looks up records beyond the first 100, and creates and completes a task. The test checks rollback after forced failures and reopens the workspace in a fresh session. Finish this run before starting the main build or type checks.
+
+The three database workflows cover inbox behavior. They check bounded inbox queries, draft storage, duplicate protection, concurrency, access changes, and rollback. Read the relevant runner's prerequisites before starting Docker; do not substitute a remote database URL.
 
 Other integration configurations, such as `vitest.knowledge.config.ts` and `vitest.receptionist-preview.config.ts`, require an explicitly validated loopback test datasource. Follow `AGENTS.md`: copy the schema to a temporary directory, generate SQL offline with explicit dummy configuration, and apply it through `docker exec psql` inside the disposable container. Never run `prisma db push` from this checkout. Root Prisma configuration gives `.env` precedence over shell datasource variables.
 
@@ -66,7 +75,7 @@ npm run test:e2e
 
 Local E2E owns port 3100 and may create records through write-tagged tests. Do not run an unrelated server on that port. Never commit authentication state, reports, or test traces.
 
-For a deployed test installation, set `PLAYWRIGHT_BASE_URL` and use `npm run test:e2e:prod`. That command skips `@write` tests unless writes are explicitly enabled. Authentication and reads still contact your configured services. `npm run test:e2e:prod:write` explicitly permits writes and belongs only in an authorized test installation.
+For a deployed test installation, set `PLAYWRIGHT_BASE_URL` and use `npm run test:e2e:prod`. That command skips `@write` tests unless `E2E_ALLOW_WRITES` is exactly `1`. Authentication and reads still contact your configured services. `npm run test:e2e:prod:write` explicitly permits writes and belongs only in an authorized test installation.
 
 ## Understand the release gate
 

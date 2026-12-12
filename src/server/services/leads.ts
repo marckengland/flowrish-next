@@ -424,7 +424,7 @@ export async function getLeads(
       where,
       skip,
       take: pageSize,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         stage: true,
         assignedUser: { select: { id: true, name: true, email: true } },

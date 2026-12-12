@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { Session } from '@/server/auth/session'
 const mocks = vi.hoisted(() => ({
   db: {
+    $transaction: vi.fn(),
     task: {
       findFirst: vi.fn(),
       findMany: vi.fn(),
@@ -63,12 +64,13 @@ const form = () => ({
 })
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.db.$transaction.mockImplementation(callback => callback(mocks.db))
   mocks.member.mockResolvedValue({ id: 'membership' })
   mocks.user.mockResolvedValue({ id: ids.user })
   mocks.access.mockResolvedValue({ deletedAt: null, assignedUserId: ids.user })
   mocks.db.lead.findFirst.mockResolvedValue({ id: ids.lead })
   mocks.db.task.create.mockResolvedValue({ id: ids.task })
-  mocks.db.task.update.mockResolvedValue({ id: ids.task })
+  mocks.db.task.update.mockResolvedValue({ id: ids.task, leadId: ids.lead, title: 'Practice task' })
   mocks.db.task.findFirst.mockResolvedValue({
     id: ids.task,
     leadId: ids.lead,
@@ -115,7 +117,7 @@ it('includes ownership in task detail lookup and the final completion update', a
   )
   await completeAuthorizedTask(actor(), ids.task)
   expect(mocks.db.task.update).toHaveBeenCalledWith(
-    expect.objectContaining({ where: { assigneeId: ids.user, id: ids.task } }),
+    expect.objectContaining({ where: { assigneeId: ids.user, id: ids.task, isComplete: false } }),
   )
 })
 it('denies unreadable task detail/completion/edit before any mutation', async () => {

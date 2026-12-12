@@ -15,6 +15,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
 const mockDb = {
+  $transaction: vi.fn(async (run) => run({ ...mockDb, leadContact: prisma.leadContact })),
+  $queryRaw: vi.fn(),
   stage: {
     findFirst: vi.fn(),
   },
@@ -95,6 +97,12 @@ describe('CSV Import Service', () => {
   })
 
   describe('parseCSV', () => {
+    it('keeps quoted multiline values intact and rejects unterminated quotes', () => {
+      const csv = 'First,Last,Title\r\nJamie,Example,"Sales\r\nManager, East"'
+      expect(parseCSV(csv).rows).toEqual([['Jamie', 'Example', 'Sales\r\nManager, East']])
+      expect(() => parseCSV(csv.slice(0, -1))).toThrow(/unterminated quoted field/)
+    })
+
     it('parses a simple CSV with headers and rows', () => {
       const csv = 'First Name,Last Name,Email\nJohn,Doe,john@example.com\nJane,Smith,jane@example.com'
       const result = parseCSV(csv)

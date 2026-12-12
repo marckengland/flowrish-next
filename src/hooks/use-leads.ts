@@ -87,7 +87,7 @@ export function buildLeadsQueryString(input: LeadsQueryInput): string {
   return qs ? `?${qs}` : ''
 }
 
-async function fetchLeads(input: LeadsQueryInput): Promise<LeadsPage> {
+export async function fetchLeads(input: LeadsQueryInput): Promise<LeadsPage> {
   const qs = buildLeadsQueryString(input)
   const res = await fetch(`/api/leads${qs}`, {
     method: 'GET',

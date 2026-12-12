@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button'
 import { ChipGroup, type ChipOption } from '@/components/ui/chip-group'
 import { cn } from '@/lib/utils'
 import { createTask, updateTask } from '@/server/actions/tasks'
+import { RecordSelect } from '@/components/ui/record-select'
+import { fetchLeads } from '@/hooks/use-leads'
 import { tasksKeys } from '@/hooks/use-tasks'
 import { toast } from '@/lib/toast'
 
@@ -131,6 +133,14 @@ export function TaskForm({
 
   const [state, formAction, pending] = useActionState<ActionResult, FormData>(
     async (_prev, formData) => {
+      const localTime = formData.get('dueDate')
+      if (typeof localTime === 'string' && localTime) {
+        const instant = new Date(localTime)
+        if (toDateTimeLocal(instant) !== localTime) {
+          return { fieldErrors: { dueDate: 'Choose a valid time in your local time zone.' } }
+        }
+        formData.set('dueDateInstant', instant.toISOString())
+      }
       const result = isEditing
         ? await updateTask(formData)
         : await createTask(formData)
@@ -251,40 +261,17 @@ export function TaskForm({
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
-          <label
-            htmlFor="task-lead"
-            className="block text-sm font-medium text-foreground mb-1.5"
-          >
-            Lead <span className="text-danger-foreground">*</span>
-          </label>
-          <select
-            id="task-lead"
-            name="leadId"
-            required
-            defaultValue={defaultLead}
-            aria-invalid={state?.fieldErrors?.leadId ? true : undefined}
-            aria-describedby={state?.fieldErrors?.leadId ? 'task-lead-error' : undefined}
-            className={cn(selectClass, state?.fieldErrors?.leadId && invalidRing)}
-          >
-            {leads.length === 0 ? (
-              <option value="" disabled>
-                No leads available
-              </option>
-            ) : (
-              leads.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {leadLabel(l)}
-                </option>
-              ))
-            )}
-          </select>
-          {state?.fieldErrors?.leadId ? (
-            <p id="task-lead-error" role="alert" className="mt-1 text-xs text-danger-foreground">
-              {state.fieldErrors.leadId}
-            </p>
-          ) : null}
-        </div>
+        <RecordSelect
+          id="task-lead"
+          name="leadId"
+          label="Lead"
+          required
+          initial={leads}
+          defaultValue={defaultLead}
+          error={state?.fieldErrors?.leadId}
+          format={leadLabel}
+          load={searchLeads}
+        />
 
         <div>
           <label
@@ -357,6 +344,10 @@ const inputClass = cn(
 const selectClass = cn(
   'flex h-10 w-full rounded-[10px] border border-input bg-card px-3 py-1 text-sm text-foreground shadow-sm transition-[color,box-shadow,border-color] focus-visible:outline-none focus-visible:border-brand focus-visible:ring-[3px] focus-visible:ring-brand/15 disabled:cursor-not-allowed disabled:opacity-50',
 )
+
+function searchLeads(search: string, page: number) {
+  return fetchLeads({ filters: { search }, page, pageSize: 25 })
+}
 
 function leadLabel(lead: TaskFormLeadOption): string {
   const name = [lead.firstName, lead.lastName].filter(Boolean).join(' ').trim()

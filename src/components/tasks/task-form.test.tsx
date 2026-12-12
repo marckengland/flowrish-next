@@ -264,6 +264,7 @@ describe('TaskForm', () => {
     const submitted = createTaskMock.mock.calls[0]![0]
     expect(submitted.get('title')).toBe('Call Ada')
     expect(submitted.get('dueDate')).toBe('2100-01-15T10:00')
+    expect(submitted.get('dueDateInstant')).toBe(new Date(2100, 0, 15, 10).toISOString())
     expect(submitted.get('priority')).toBe('MEDIUM')
     expect(submitted.get('leadId')).toBe('lead-1')
     expect(submitted.get('assigneeId')).toBe('user-1')

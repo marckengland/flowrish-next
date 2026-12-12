@@ -49,3 +49,25 @@ it('keeps magic-link continuation local using a mocked send only', async () => {
   expect(url.search).toBe('')
   expect(url.hash).toBe('')
 })
+
+it('offers a reachable waitlist or an open signup flow to anonymous visitors', () => {
+  vi.stubEnv('WAITLIST_ENABLED', 'true')
+  try {
+    const { unmount } = render(<Login />)
+    expect(screen.getByRole('link', { name: 'Join the waitlist' }).getAttribute('href')).toBe('/#waitlist')
+    unmount()
+    vi.stubEnv('WAITLIST_ENABLED', 'false')
+    render(<Login />)
+    fireEvent.click(screen.getByRole('button', { name: 'Create a workspace' }))
+    expect(screen.getByRole('heading', { name: 'Create your workspace' })).toBeVisible()
+    expect(screen.getByLabelText('Email address')).toBeVisible()
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
+it('explains how to recover from an expired link', () => {
+  history.replaceState(null, '', '/login?error=verification_failed')
+  render(<Login />)
+  expect(screen.getByRole('alert')).toHaveTextContent(/request a new magic link/i)
+})

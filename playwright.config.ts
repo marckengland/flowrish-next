@@ -62,7 +62,7 @@ const LOCAL_E2E_PORT = 3100
  * `retries` are GLOBAL (not per-project), the profile is env-driven here rather
  * than expressed as an extra project. Against prod we serialize and slow down
  * so we don't burst past the app's Upstash rate limiter (sliding window), and
- * we skip any `@write` specs unless `E2E_ALLOW_WRITES` is set — so a prod run
+ * we skip any `@write` specs unless `E2E_ALLOW_WRITES=1` is set — so a prod run
  * never mutates the live database by accident.
  */
 const isProd = Boolean(process.env.PLAYWRIGHT_BASE_URL)
@@ -80,7 +80,10 @@ export default defineConfig({
   expect: { timeout: isProd ? 15_000 : 5_000 },
   // Guard: don't run write/destructive specs against a deployed environment
   // unless explicitly opted in. Read-only smoke tests always run.
-  grepInvert: isProd && !process.env.E2E_ALLOW_WRITES ? /@write/ : undefined,
+  grepInvert: [
+    /@rehearsal/,
+    ...(isProd && process.env.E2E_ALLOW_WRITES !== '1' ? [/@write/] : []),
+  ],
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${LOCAL_E2E_PORT}`,
@@ -101,6 +104,44 @@ export default defineConfig({
     },
     {
       name: 'chromium',
+      testMatch: [
+        'ai-provider-model-label.spec.ts',
+        'ai-provider-settings.spec.ts',
+        'business-calendar-exceptions.spec.ts',
+        'cadence-flow.spec.ts',
+        'callback-notifications-smoke.spec.ts',
+        'callback-notifications.spec.ts',
+        'callback-performance-smoke.spec.ts',
+        'callback-performance.spec.ts',
+        'callback-response-smoke.spec.ts',
+        'callback-response.spec.ts',
+        'conversation-drafts.spec.ts',
+        'follow-ups.spec.ts',
+        'forms.spec.ts',
+        'knowledge-gaps.spec.ts',
+        'knowledge.spec.ts',
+        'mailbox-sync.spec.ts',
+        'preferred-callback-time.spec.ts',
+        'public-site-address.spec.ts',
+        'receptionist-callback-inbox-smoke.spec.ts',
+        'receptionist-callback-inbox.spec.ts',
+        'receptionist-home-smoke.spec.ts',
+        'receptionist-home.spec.ts',
+        'receptionist-installation-smoke.spec.ts',
+        'receptionist-installation.spec.ts',
+        'receptionist-microphone.spec.ts',
+        'receptionist-preview.spec.ts',
+        'receptionist-readiness.spec.ts',
+        'receptionist-rehearsals.spec.ts',
+        'receptionist-setup-smoke.spec.ts',
+        'receptionist-setup.spec.ts',
+        'receptionist.spec.ts',
+        'rehearsal-faq.spec.ts',
+        'smoke.spec.ts',
+        'visitor-feedback-admin.spec.ts',
+        'visitor-feedback-smoke.spec.ts',
+        'website-receptionist-admin.spec.ts',
+      ],
       use: {
         ...devices['Desktop Chrome'],
         storageState: 'e2e/.auth/user.json',
@@ -111,16 +152,8 @@ export default defineConfig({
   webServer: process.env.PLAYWRIGHT_BASE_URL
     ? undefined
     : {
-        // Run the e2e dev server on a *dedicated* port that Playwright owns
-        // exclusively. Two traps this avoids:
-        //   1. Reusing a long-lived `next dev` whose middleware is stale (Next
-        //      does not hot-reload middleware) — caused phantom 429s from
-        //      rate-limit fixes that never loaded.
-        //   2. `next dev` silently auto-incrementing to :3101 when :3100 is
-        //      taken by an orphaned run, so Playwright's health check would
-        //      connect to the *stale* server on :3100.
-        // We free the port first, then bind it fresh, and never reuse.
-        command: `lsof -ti tcp:${LOCAL_E2E_PORT} | xargs kill -9 2>/dev/null; npm run dev -- --port ${LOCAL_E2E_PORT}`,
+        // Fail on a busy port. Only Playwright may stop the server it starts.
+        command: `npm run dev -- --port ${LOCAL_E2E_PORT}`,
         url: `http://localhost:${LOCAL_E2E_PORT}`,
         reuseExistingServer: false,
         timeout: 120_000,

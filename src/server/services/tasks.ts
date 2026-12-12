@@ -129,33 +129,36 @@ export async function completeTask(
 
   const now = new Date()
 
-  // Mark task as complete
-  const updatedTask = await db.task.update({
-    where: { ...accessWhere, id },
-    data: {
-      isComplete: true,
-      completedAt: now,
-    },
-  })
-
-  // Log an Activity of type NOTE on the lead
-  // Note: organizationId is auto-injected by the tenant middleware at runtime
-  await db.activity.create({
-    data: tenantData({
-      type: 'NOTE',
-      leadId: task.leadId,
-      createdById: userId,
-      notes: `Task completed: ${task.title}`,
-    }),
-  })
-
-  // Update the lead's lastActivityAt
-  await db.lead.update({
-    where: { id: task.leadId },
-    data: { lastActivityAt: now },
-  })
-
-  return updatedTask
+  try {
+    return await db.$transaction(async (tx) => {
+      const completed = await tx.task.update({
+        where: { ...accessWhere, id, isComplete: false },
+        data: { isComplete: true, completedAt: now },
+      })
+      await tx.activity.create({
+        data: tenantData({
+          type: 'NOTE',
+          leadId: completed.leadId,
+          createdById: userId,
+          notes: `Task completed: ${completed.title}`,
+        }),
+      })
+      await tx.lead.update({
+        where: { id: completed.leadId },
+        data: { lastActivityAt: now },
+      })
+      return completed
+    })
+  } catch (error) {
+    // A concurrent completion may have won the conditional update.
+    if (error instanceof Error && 'code' in error && error.code === 'P2025') {
+      const completed = await db.task.findFirst({
+        where: { ...accessWhere, id, isComplete: true },
+      })
+      if (completed) return completed
+    }
+    throw error
+  }
 }
 
 /**

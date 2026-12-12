@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { Ratelimit } from '@upstash/ratelimit'
-import { Redis } from '@upstash/redis'
+import { Redis } from '@upstash/redis/cloudflare'
 import { createSupabaseMiddleware } from '@/lib/supabase/middleware'
 import {
   selectedWorkspace,
@@ -60,7 +60,8 @@ function getRateLimiters(): RateLimiterSet | null {
     return null
   }
 
-  const redis = new Redis({ url, token })
+  // The web client avoids Node's process.version but labels telemetry as Cloudflare.
+  const redis = new Redis({ url, token, enableTelemetry: false })
   cachedLimiters = {
     general: new Ratelimit({
       redis,
