@@ -54,6 +54,12 @@ Handoff matches international phone digits, including formatted numbers, within 
 
 The preview shows the exact visitor details copied into CRM, the destination, owner, deadline and Medium priority. Editing the form clears approval. A changed request or destination requires a fresh review. A durable receipt prevents duplicate work on retries, even after source/CRM deletion. Select **Show callback source** on the task, then **Open source callback**. The receipt-backed link opens **Source callback handoff** in Settings; select **Prepare CRM handoff** to load its current details or receipt. Deleting a source callback does not delete its approved lead or task. Reassign or create later tasks through the normal CRM screens.
 
+## Prepare for a callback
+
+In **Tasks → Callback work queue** or on a callback task, select **View discovery brief**. The assigned rep or an administrator with CRM read and write access can read the original request and the visitor’s goal, current process and requirements. The brief suggests questions for details the visitor did not label separately. Check the original wording before asking. If the labels are ambiguous, the brief keeps the request together.
+
+Opening the brief does not contact the visitor, call an AI provider or save an outcome. Use **Track callback outcome** separately to record the result. If the original callback has been removed, the brief is unavailable even when the task still contains the handoff description.
+
 ## Track callback outcomes
 
 Assigned staff can open **Tasks → Callback work queue** or **Track callback outcome** on the task. Organization administrators can also use the queue in **Settings → AI receptionist** or the tracker on a loaded handoff receipt. Loading and filtering are explicit. Staff see their assigned requests; admins see the organization’s requests. CRM read/write permission and current organization membership are required.

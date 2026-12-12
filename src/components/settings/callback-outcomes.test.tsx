@@ -73,3 +73,97 @@ describe('staff-reported callback outcomes', () => {
     render(<CallbackOutcomeQueue />); expect(fetch).not.toHaveBeenCalled(); fetch.mockResolvedValueOnce(response({ rows: [], page: 1, hasMore: false })); fireEvent.click(screen.getByRole('button', { name: 'Load callback work queue' })); await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/callback-outcomes?filter=overdue&page=1', expect.anything())); await screen.findByText('No callback work in this view.')
   })
 })
+
+describe('callback discovery brief', () => {
+  const source = {
+    id: callbackId, fullName: 'Jamie Example', phone: '+12025550124', siteOrigin: 'https://shop.example',
+    status: 'pending', createdAt: '2026-12-13T01:00:00.000Z', updatedAt: '2026-12-13T01:00:00.000Z',
+    consentedAt: '2026-12-13T01:00:00.000Z', reason: 'We need AI.',
+  }
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'View discovery brief' }))
+  const brief = () => screen.findByRole('region', { name: 'Discovery brief' })
+
+  it('reads only the authorized task request and groups multiline answers without sending or editing anything', async () => {
+    const task: TaskItem = {
+      ...detail.task, leadId: owner, organizationId: owner, description: 'Request: Different text\nSource callback: forged',
+      priority: 'MEDIUM', completedAt: null, isOverdue: false, createdAt: source.createdAt, updatedAt: source.updatedAt,
+    }
+    render(<TaskDetailView task={task} canComplete canReassign={false} />)
+    expect(fetch).not.toHaveBeenCalled()
+    const reason = 'We need AI.\nGoal: Draft replies.\nCurrent process: 80 emails a day.\nStaff answer manually.\nRequirements: Review <every> reply.'
+    fetch.mockResolvedValueOnce(response({ ...detail, source: { ...source, reason } }))
+    open()
+    const panel = await brief()
+    expect(panel).toHaveTextContent('We need AI.')
+    expect(panel).toHaveTextContent('Draft replies.')
+    expect(panel).toHaveTextContent('80 emails a day. Staff answer manually.')
+    expect(panel).toHaveTextContent('Review <every> reply.')
+    expect(panel).not.toHaveTextContent('Different text')
+    expect(panel).not.toHaveTextContent('Not separately stated')
+    expect(panel).not.toHaveTextContent('Clarify if needed')
+    expect(panel).toHaveTextContent('How will you know the change is working?')
+    expect(screen.queryByRole('combobox', { name: 'Callback result' })).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith(`/api/tasks/${taskId}/callback-outcomes`, expect.objectContaining({ cache: 'no-store' }))
+    expect(fetch.mock.calls[0][1].method).toBeUndefined()
+  })
+
+  it('offers prompts for absent answers and leaves unsaved outcome notes alone', async () => {
+    render(<CallbackOutcomeTracker callbackId={callbackId} />)
+    fetch.mockResolvedValueOnce(response({ ...detail, source }))
+    fireEvent.click(screen.getByRole('button', { name: 'Track callback outcome' }))
+    const notes = await screen.findByRole('textbox', { name: 'Outcome notes' })
+    fireEvent.change(notes, { target: { value: 'Keep my draft' } })
+    open()
+    const panel = await brief()
+    expect(panel).toHaveTextContent('We need AI.')
+    expect(panel).toHaveTextContent('What would you like to achieve?')
+    expect(panel).toHaveTextContent('How do you handle this today, and how often?')
+    expect(panel).toHaveTextContent('Are there any deadlines or requirements?')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide discovery brief' }))
+    expect(notes).toHaveValue('Keep my draft')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps partial answers and asks only about gaps, then clears the brief when access is lost', async () => {
+    render(<CallbackOutcomeTracker callbackId={callbackId} />)
+    fetch.mockResolvedValueOnce(response({ ...detail, source: { ...source, reason: 'Call me.\nGoal: Faster replies.\nRequirements: Human approval.' } }))
+    open()
+    const panel = await brief()
+    expect(panel).toHaveTextContent('Faster replies.')
+    expect(panel).toHaveTextContent('Human approval.')
+    expect(panel).toHaveTextContent('How do you handle this today, and how often?')
+    expect(panel).not.toHaveTextContent('What would you like to achieve?')
+    fetch.mockResolvedValueOnce(response(null, 403))
+    fireEvent.click(screen.getByRole('button', { name: 'Track callback outcome' }))
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('region', { name: 'Discovery brief' })).toBeNull()
+  })
+
+  it('shows the visitor text without suggesting another call for closed work', async () => {
+    render(<CallbackOutcomeTracker callbackId={callbackId} />)
+    fetch.mockResolvedValueOnce(response({ ...detail, source, closed: true, canEdit: false }))
+    open()
+    const panel = await brief()
+    expect(panel).toHaveTextContent('We need AI.')
+    expect(panel).toHaveTextContent('Request closed')
+    expect(panel.querySelector('li')).toBeNull()
+  })
+
+  it('keeps ambiguous lines as visitor text and does not reconstruct removed or mismatched sources', async () => {
+    render(<CallbackOutcomeTracker taskId={taskId} />)
+    fetch.mockResolvedValueOnce(response({ ...detail, source: { ...source, id: owner } }))
+    open()
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('region', { name: 'Discovery brief' })).toBeNull()
+    const reason = 'Call me.\nGoal: First\nGoal: Second'
+    fetch.mockResolvedValueOnce(response({ ...detail, source: { ...source, reason } }))
+    open()
+    expect(await brief()).toHaveTextContent('Call me. Goal: First Goal: Second')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide discovery brief' }))
+    fetch.mockResolvedValueOnce(response(detail))
+    open()
+    expect(await brief()).toHaveTextContent('removed')
+    expect(screen.queryByText(/Goal: First/)).toBeNull()
+  })
+})

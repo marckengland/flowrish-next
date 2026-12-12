@@ -50,6 +50,7 @@ export function TaskDetailView({
   const completeMutation = useCompleteTaskMutation()
   const [reassignOpen, setReassignOpen] = useState(false)
 
+  const hasCallback = task.description?.includes('Source callback: ')
   const overdue = task.isOverdue
   const isCompleting =
     completeMutation.isPending && completeMutation.variables === task.id
@@ -200,6 +201,10 @@ export function TaskDetailView({
         </dl>
       </section>
 
+      {hasCallback && (
+        <CallbackOutcomeTracker key={task.id} taskId={task.id} onSaved={() => router.refresh()} />
+      )}
+
       {task.description ? (
         <section
           aria-labelledby="task-description"
@@ -214,7 +219,7 @@ export function TaskDetailView({
           <p className="whitespace-pre-wrap text-sm text-muted-foreground">
             {task.description}
           </p>
-          {task.description.includes('Source callback: ') && <><CallbackTaskSource key={`source-${task.id}`} taskId={task.id} /><CallbackOutcomeTracker key={`outcome-${task.id}`} taskId={task.id} onSaved={() => router.refresh()} /></>}
+          {hasCallback && <CallbackTaskSource key={task.id} taskId={task.id} />}
         </section>
       ) : null}
 

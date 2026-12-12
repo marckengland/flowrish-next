@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { CallbackTimeError, preferredTimeLabel, resolveCallbackTime } from '@/lib/callback-time'
 import { Input } from '@/components/ui/input'
+import { CallbackDiscoveryBrief } from './callback-discovery-brief'
 import { callbackOutcomeDetailSchema, callbackOutcomeDraftSchema, callbackOutcomePreviewSchema, callbackOutcomeAckSchema, callbackOutcomeQueueSchema, type CallbackOutcomeDetail, type CallbackOutcomePreview, type CallbackOutcomeQueue as Queue, type CallbackOutcomeAction } from '@/lib/callback-outcomes'
 const field = 'min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm'
 const results = { reached: 'Reached', no_answer: 'No answer', retry: 'Needs another attempt' }
@@ -19,6 +20,9 @@ class RequestError extends Error { constructor(readonly status: number) { super(
 
 export function CallbackOutcomeTracker(props: Props) {
   const queryClient = useContext(QueryClientContext)
+  const hydrated = useHydrated()
+  const [briefOpen, setBriefOpen] = useState(false)
+  const [tracking, setTracking] = useState(false)
   const [detail, setDetail] = useState<CallbackOutcomeDetail | null>(null), [preview, setPreview] = useState<CallbackOutcomePreview | null>(null)
   const [outcome, setOutcome] = useState(''), [action, setAction] = useState<CallbackOutcomeAction>('record'), [notes, setNotes] = useState(''), [owner, setOwner] = useState(''), [deadline, setDeadline] = useState(''), [approved, setApproved] = useState(false)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [older, setOlder] = useState(false)
@@ -39,14 +43,21 @@ export function CallbackOutcomeTracker(props: Props) {
     if (!response.ok) throw new RequestError(response.status)
     return response.json() as Promise<unknown>
   }
-  async function run(work: (signal: AbortSignal) => Promise<void>) {
+  async function run(work: (signal: AbortSignal) => Promise<void>, loadingBrief = false) {
     if (lock.current) return
     lock.current = true; setBusy(true); setError(''); controller.current = new AbortController()
     try { await work(controller.current.signal) }
     catch (cause) {
       if (active.current && !controller.current.signal.aborted) {
         if (cause instanceof RequestError && cause.status === 409) invalidate()
-        if (cause instanceof RequestError && [403, 404].includes(cause.status)) setDetail(null)
+        if (cause instanceof RequestError && [401, 403, 404].includes(cause.status)) {
+          setDetail(null)
+          setBriefOpen(false)
+        }
+        if (loadingBrief) {
+          setError('Could not load the discovery brief. Check your callback access and try again.')
+          return
+        }
         setError(cause instanceof RequestError && cause.status === 409 ? 'The callback or task changed. Reload outcome status and preview again. Your entries are preserved.' : 'Could not confirm this outcome. Reload status or retry the same confirmation. Access requires current callback ownership or organization admin rights and CRM permissions.')
       }
     } finally { lock.current = false; if (active.current) setBusy(false) }
@@ -56,7 +67,24 @@ export function CallbackOutcomeTracker(props: Props) {
     if ((props.callbackId && next.callbackId !== props.callbackId) || (props.taskId && next.taskId !== props.taskId) || (next.source && next.source.id !== next.callbackId) || (next.task && next.task.id !== next.taskId)) throw new Error('Unexpected callback response')
     if (active.current) { setDetail(next); setOlder(!!before) }
   }
-  function load(before?: number) { void run(async signal => { await readDetail(signal, before); if (active.current) invalidate() }) }
+  function load(before?: number) {
+    void run(async signal => {
+      await readDetail(signal, before)
+      if (active.current) { setTracking(true); invalidate() }
+    })
+  }
+  function toggleBrief() {
+    if (detail) {
+      // Reuse the open tracker so reading the brief cannot reset an outcome draft.
+      if (!tracking) setDetail(null)
+      setBriefOpen(!briefOpen)
+      return
+    }
+    void run(async signal => {
+      await readDetail(signal)
+      if (active.current) { setBriefOpen(true); setTracking(false) }
+    }, true)
+  }
   function review(event: React.FormEvent) {
     event.preventDefault(); if (!detail?.canEdit) return
     let draft
@@ -93,9 +121,17 @@ export function CallbackOutcomeTracker(props: Props) {
     })
   }
   return <section aria-label="Callback outcome tracking" className="space-y-3 border-t pt-3 text-sm">
-    <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={busy} onClick={() => load()}>{detail ? 'Reload outcome status' : 'Track callback outcome'}</Button>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={!hydrated || busy} aria-expanded={!!detail && briefOpen} onClick={toggleBrief}>
+        {detail && briefOpen ? 'Hide discovery brief' : 'View discovery brief'}
+      </Button>
+      <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={!hydrated || busy} onClick={() => load()}>
+        {tracking && detail ? 'Reload outcome status' : 'Track callback outcome'}
+      </Button>
+    </div>
+    {briefOpen && detail && <CallbackDiscoveryBrief detail={detail} />}
     {busy && <p role="status">Working on callback outcome…</p>}{notice && <p role="status">{notice}</p>}{error && <p role="alert" className="text-destructive">{error}</p>}
-    {detail && <>
+    {tracking && detail && <>
       <p className="font-medium">{detail.closed ? 'Request closed' : 'Request open'}</p>
       {detail.preferredTime && <p>Requested callback time: {preferredTimeLabel(detail.preferredTime)}</p>}
       {detail.calendarReviewRequired && <p role="status" aria-label="Callback calendar review" className="rounded-md border p-3 text-sm">Review this callback against the current business calendar. Its confirmed time is outside the saved hours. The task time is unchanged; agree a new time before previewing a reschedule.</p>}
