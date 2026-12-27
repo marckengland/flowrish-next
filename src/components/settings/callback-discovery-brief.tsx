@@ -1,3 +1,4 @@
+import { preferredTimeLabel } from '@/lib/callback-time'
 import type { CallbackOutcomeDetail } from '@/lib/callback-outcomes'
 
 const prompts = [
@@ -32,6 +33,19 @@ function readAnswers(reason: string) {
   return { request, answers }
 }
 
+export function CallbackTiming({ detail }: { detail: CallbackOutcomeDetail }) {
+  const { preferredTime, task, callbackHours, calendarReviewRequired } = detail
+  if (!preferredTime) return null
+  const timeZone = callbackHours?.timeZone ?? preferredTime.timeZone
+  return (
+    <div className="space-y-1 [overflow-wrap:anywhere]">
+      <p>Requested callback time: {preferredTimeLabel(preferredTime)}</p>
+      {task && <p className="font-medium">Confirmed callback time: {new Date(task.dueDate).toLocaleString('en-US', { timeZone })} ({timeZone})</p>}
+      {calendarReviewRequired && <p role="status" aria-label="Callback calendar review" className="rounded-md border p-3 text-sm">Review this callback against the current business calendar. Its confirmed time is outside the saved hours. The task time is unchanged; agree a new time before previewing a reschedule.</p>}
+    </div>
+  )
+}
+
 export function CallbackDiscoveryBrief({ detail }: { detail: CallbackOutcomeDetail }) {
   const { source, closed, canEdit } = detail
   const brief = source && readAnswers(source.reason)
@@ -47,6 +61,7 @@ export function CallbackDiscoveryBrief({ detail }: { detail: CallbackOutcomeDeta
             <p className="text-xs font-medium text-muted-foreground">Request from {source.fullName}</p>
             <p className="whitespace-pre-wrap">{brief.request}</p>
           </div>
+          <CallbackTiming detail={detail} />
           {brief.answers.size > 0 && (
             <dl className="grid gap-3 rounded-md bg-muted/50 p-3 sm:grid-cols-3">
               {Array.from(brief.answers, ([label, answer]) => (

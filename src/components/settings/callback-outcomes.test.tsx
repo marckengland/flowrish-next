@@ -83,6 +83,57 @@ describe('callback discovery brief', () => {
   const open = () => fireEvent.click(screen.getByRole('button', { name: 'View discovery brief' }))
   const brief = () => screen.findByRole('region', { name: 'Discovery brief' })
 
+  const preferredTime = { localTime: '2030-01-01T10:00', timeZone: 'Asia/Manila', businessVersion: source.createdAt, at: '2030-01-01T02:00:00.000Z' }
+  const timed = { ...detail, source, preferredTime, task: { ...detail.task, dueDate: '2030-01-01T03:00:00.000Z' } }
+
+  it('compares the requested and confirmed times in one read without opening the outcome form', async () => {
+    render(<CallbackOutcomeTracker taskId={taskId} />)
+    fetch.mockResolvedValueOnce(response(timed))
+    open()
+    const panel = await brief()
+    expect(panel).toHaveTextContent('Requested callback time: 2030-01-01 10:00 (Asia/Manila)')
+    expect(panel).toHaveTextContent(/Confirmed callback time: .*11:00:00 AM \(Asia\/Manila\)/)
+    expect(screen.queryByRole('combobox', { name: 'Callback result' })).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch.mock.calls[0][1].method).toBeUndefined()
+  })
+
+  it('keeps the original zone and shows one current calendar warning when the tracker and brief are both open', async () => {
+    render(<CallbackOutcomeTracker callbackId={callbackId} />)
+    const callbackHours = { timeZone: 'Asia/Tokyo', opensAt: '09:00', closesAt: '17:00', businessDays: [1, 2, 3, 4, 5], version: source.createdAt }
+    fetch.mockResolvedValueOnce(response({ ...timed, callbackHours, calendarReviewRequired: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Track callback outcome' }))
+    const warning = { name: 'Callback calendar review' }
+    expect(await screen.findByRole('status', warning)).toBeVisible()
+    open()
+    const panel = await brief()
+    expect(panel).toHaveTextContent('10:00 (Asia/Manila)')
+    expect(panel).toHaveTextContent(/12:00:00 PM \(Asia\/Tokyo\)/)
+    expect(panel).toContainElement(screen.getByRole('status', warning))
+    expect(screen.getAllByText(/Confirmed callback time:/)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Hide discovery brief' }))
+    expect(screen.getByRole('status', warning)).toBeVisible()
+    expect(screen.getByText(/Confirmed callback time:/)).toBeVisible()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a missing task distinct from a removed source with a retained time', async () => {
+    render(<CallbackOutcomeTracker callbackId={callbackId} />)
+    fetch.mockResolvedValueOnce(response({ ...timed, task: null, canEdit: false }))
+    open()
+    const panel = await brief()
+    expect(panel).toHaveTextContent('Requested callback time')
+    expect(panel).not.toHaveTextContent('Confirmed callback time')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide discovery brief' }))
+    fetch.mockResolvedValueOnce(response({ ...timed, source: null }))
+    fireEvent.click(screen.getByRole('button', { name: 'Track callback outcome' }))
+    expect(await screen.findByText(/Requested callback time:/)).toBeVisible()
+    open()
+    expect(await brief()).toHaveTextContent('removed')
+    expect(await brief()).not.toHaveTextContent(/callback time:/)
+    expect(screen.getByText(/Confirmed callback time:/)).toBeVisible()
+  })
+
   it('reads only the authorized task request and groups multiline answers without sending or editing anything', async () => {
     const task: TaskItem = {
       ...detail.task, leadId: owner, organizationId: owner, description: 'Request: Different text\nSource callback: forged',
@@ -95,6 +146,7 @@ describe('callback discovery brief', () => {
     open()
     const panel = await brief()
     expect(panel).toHaveTextContent('We need AI.')
+    expect(panel).not.toHaveTextContent(/callback time:/)
     expect(panel).toHaveTextContent('Draft replies.')
     expect(panel).toHaveTextContent('80 emails a day. Staff answer manually.')
     expect(panel).toHaveTextContent('Review <every> reply.')

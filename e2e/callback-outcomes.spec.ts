@@ -94,5 +94,37 @@ for (const mobile of [false, true]) {
     await expect(tracker.getByRole('region', { name: 'Callback outcome history', exact: true }).getByRole('article')).toHaveCount(3)
     expect(committed.size).toBe(3); expect(commits).toBe(4); expect(unexpected).toEqual([]); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await tracker.scrollIntoViewIfNeeded(); await page.screenshot({ path: `/tmp/flowrish-outcomes-${mobile ? 'mobile' : 'desktop'}.png` })
+
+    // A second, timed request can be prepared without opening the outcome form.
+    const timedId = '55555555-5555-4555-8555-555555555555', timedTaskId = '66666666-6666-4666-8666-666666666666'
+    const dueDate = '2030-01-01T03:00:00.000Z'
+    const preferredTime = { localTime: '2030-01-01T10:00', timeZone: 'Asia/Manila', businessVersion: time, at: '2030-01-01T02:00:00.000Z' }
+    const timedTask = { ...task, id: timedTaskId, title: 'Timed callback', dueDate, isComplete: false }
+    const row = { callbackId: timedId, taskId: timedTaskId, title: timedTask.title, dueDate, assigneeName: timedTask.assigneeName, isComplete: false, closed: false, latestOutcome: null }
+    const readsBefore = detailReads, previewsBefore = previews
+    await page.route('**/api/callback-outcomes**', route => {
+      const request = route.request(), path = new URL(request.url()).pathname
+      if (request.method() !== 'GET') return route.fallback()
+      if (path === '/api/callback-outcomes') return route.fulfill({ json: { data: { rows: [row], page: 1, hasMore: false } } })
+      if (!path.endsWith('/' + timedId)) return route.fallback()
+      detailReads++
+      return route.fulfill({ json: { data: {
+        ...detail(), callbackId: timedId, taskId: timedTaskId, preferredTime, task: timedTask, closed: false, canEdit: true,
+        source: { ...source, id: timedId, status: 'pending', preferredTime }, history: [], calendarReviewRequired: true,
+      } } })
+    })
+    await queue.getByRole('combobox', { name: 'Callback work filter' }).selectOption('open')
+    const timedRow = queue.getByRole('article', { name: 'Callback work: Timed callback' })
+    await timedRow.getByRole('button', { name: 'View discovery brief' }).click()
+    const timedBrief = timedRow.getByRole('region', { name: 'Discovery brief' })
+    await expect(timedBrief).toContainText('Requested callback time: 2030-01-01 10:00 (Asia/Manila)')
+    await expect(timedBrief).toContainText(/Confirmed callback time: .*11:00:00 AM \(Asia\/Manila\)/)
+    await expect(timedBrief.getByRole('status', { name: 'Callback calendar review' })).toBeVisible()
+    await expect(timedRow.getByRole('combobox', { name: 'Callback result' })).toHaveCount(0)
+    expect(detailReads).toBe(readsBefore + 1)
+    expect(previews).toBe(previewsBefore)
+    expect(commits).toBe(4)
+    expect(unexpected).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }

@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { CallbackTimeError, preferredTimeLabel, resolveCallbackTime } from '@/lib/callback-time'
 import { Input } from '@/components/ui/input'
-import { CallbackDiscoveryBrief } from './callback-discovery-brief'
+import { CallbackDiscoveryBrief, CallbackTiming } from './callback-discovery-brief'
 import { callbackOutcomeDetailSchema, callbackOutcomeDraftSchema, callbackOutcomePreviewSchema, callbackOutcomeAckSchema, callbackOutcomeQueueSchema, type CallbackOutcomeDetail, type CallbackOutcomePreview, type CallbackOutcomeQueue as Queue, type CallbackOutcomeAction } from '@/lib/callback-outcomes'
 const field = 'min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm'
 const results = { reached: 'Reached', no_answer: 'No answer', retry: 'Needs another attempt' }
@@ -133,9 +133,8 @@ export function CallbackOutcomeTracker(props: Props) {
     {busy && <p role="status">Working on callback outcome…</p>}{notice && <p role="status">{notice}</p>}{error && <p role="alert" className="text-destructive">{error}</p>}
     {tracking && detail && <>
       <p className="font-medium">{detail.closed ? 'Request closed' : 'Request open'}</p>
-      {detail.preferredTime && <p>Requested callback time: {preferredTimeLabel(detail.preferredTime)}</p>}
-      {detail.calendarReviewRequired && <p role="status" aria-label="Callback calendar review" className="rounded-md border p-3 text-sm">Review this callback against the current business calendar. Its confirmed time is outside the saved hours. The task time is unchanged; agree a new time before previewing a reschedule.</p>}
-      {detail.task ? <div className="space-y-1"><p className="break-words">{detail.task.title}</p><p>Owner: {detail.task.assigneeName}</p>{detail.preferredTime ? <p>Confirmed callback time: {new Date(detail.task.dueDate).toLocaleString('en-US', { timeZone: detail.callbackHours?.timeZone ?? detail.preferredTime.timeZone })} ({detail.callbackHours?.timeZone ?? detail.preferredTime.timeZone})</p> : <p>Deadline: {new Date(detail.task.dueDate).toLocaleString()}</p>}<p>Task: {detail.task.isComplete ? 'Complete' : 'Open'}</p></div> : <p>The original task or active lead is unavailable. History is retained; no task will be recreated.</p>}
+      {(!briefOpen || !detail.source) && <CallbackTiming detail={detail} />}
+      {detail.task ? <div className="space-y-1"><p className="break-words">{detail.task.title}</p><p>Owner: {detail.task.assigneeName}</p>{!detail.preferredTime && <p>Deadline: {new Date(detail.task.dueDate).toLocaleString()}</p>}<p>Task: {detail.task.isComplete ? 'Complete' : 'Open'}</p></div> : <p>The original task or active lead is unavailable. History is retained; no task will be recreated.</p>}
       {!detail.source && <p className="text-muted-foreground">The source callback has been removed. Its CRM work and history are retained.</p>}
       {detail.canEdit && <form onSubmit={review} className="space-y-3"><fieldset disabled={busy} className="min-w-0 space-y-3">
         <label className="block space-y-1"><span>Callback result</span><select className={field} value={outcome} required onChange={event => edit(() => setOutcome(event.target.value))}><option value="">Choose a staff-reported result</option>{Object.entries(results).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>

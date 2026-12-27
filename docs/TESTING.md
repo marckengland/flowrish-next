@@ -35,6 +35,8 @@ Install Chromium first with `npm run test:e2e:install` if it is unavailable. Com
 
 A build requires the configuration described in the [setup guide](SETUP_GUIDE.md). CI uses inert placeholders rather than production credentials. No AI provider is needed for normal verification.
 
+If you start from the CI unit-test settings, also supply nonempty placeholders for `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for an isolated build. Collecting page data for `/api/email/sync` validates these settings. Keep placeholders out of deployed environments.
+
 ## Run focused unit tests
 
 ```sh
@@ -43,6 +45,8 @@ npm run test:watch
 ```
 
 Vitest covers services, actions, validators, hooks, and components. Property tests use fast-check to exercise generated inputs. Tests belong beside the implementation or under `__tests__`. Preserve assertions and behavior when fixing a fixture; do not skip checks to obtain a green run.
+
+For [View discovery brief](WEBSITE_RECEPTIONIST.md#prepare-for-a-callback), follow [the tracker](../src/components/settings/callback-outcomes.tsx) to [the brief and its time labels](../src/components/settings/callback-discovery-brief.tsx). Run `npx vitest run src/components/settings/callback-outcomes.test.tsx` to check the original request, confirmed time and removed sources. The [browser scenarios](../e2e/callback-outcomes.spec.ts) below check the queue on desktop and mobile. Opening the brief should leave an approved outcome draft intact.
 
 ## Verify browser workflows without credentials
 

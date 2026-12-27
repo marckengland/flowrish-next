@@ -58,6 +58,8 @@ The preview shows the exact visitor details copied into CRM, the destination, ow
 
 In **Tasks → Callback work queue** or on a callback task, select **View discovery brief**. The assigned rep or an administrator with CRM read and write access can read the original request and the visitor’s goal, current process and requirements. The brief suggests questions for details the visitor did not label separately. Check the original wording before asking. If the labels are ambiguous, the brief keeps the request together.
 
+If the visitor requested a time, the brief shows the request in its original time zone. When the task is available, compare it with the confirmed time in the business time zone. A calendar warning means the confirmed time needs review. Opening the brief leaves the schedule unchanged. Requests without a time keep their ordinary task deadline in the tracker.
+
 Opening the brief does not contact the visitor, call an AI provider or save an outcome. Use **Track callback outcome** separately to record the result. If the original callback has been removed, the brief is unavailable even when the task still contains the handoff description.
 
 ## Track callback outcomes
